@@ -33,7 +33,7 @@ authlib==1.9.10  # 1.9.x clears a critical and two highs against 1.8.0; 1.9.10 t
 # authlib's OIDC client (AsyncOAuth2Client) runs on httpx2; without it authlib
 # falls back to plain httpx and warns that the backend is deprecated. Plain
 # httpx stays for the rest of the app.
-httpx2==2.16.2
+httpx2==2.17.0
 httpx==0.26.0
 itsdangerous==2.2.0
 
@@ -62,7 +62,7 @@ pydantic>=2.9.0
 pydantic-settings>=2.5.0
 
 # Markdown rendering (for news posts)
-markdown==3.11.3
+markdown==3.11.4
 bleach==6.4.0
 
 # HTTP client
