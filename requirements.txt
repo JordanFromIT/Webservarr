@@ -75,13 +75,13 @@ http-ece==1.2.1
     # via pywebpush
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.2
+httpcore2==2.17.0
     # via httpx2
 httptools==0.8.0
     # via uvicorn
 httpx==0.26.0
     # via -r /w/requirements.in
-httpx2==2.16.2
+httpx2==2.17.0
     # via -r /w/requirements.in
 idna==3.20
     # via
@@ -99,7 +99,7 @@ joserfc==1.8.0
     #   authlib
 limits==5.8.0
     # via slowapi
-markdown==3.11.3
+markdown==3.11.4
     # via -r /w/requirements.in
 multidict==6.9.1
     # via
