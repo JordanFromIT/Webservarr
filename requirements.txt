@@ -26,7 +26,7 @@ anyio==4.16.0
     #   watchfiles
 attrs==26.1.0
     # via aiohttp
-authlib==1.9.10
+authlib==1.9.11
     # via -r /w/requirements.in
 bcrypt==4.0.1
     # via
@@ -75,15 +75,15 @@ http-ece==1.2.1
     # via pywebpush
 httpcore==1.0.9
     # via httpx
-httpcore2==2.17.0
+httpcore2==2.18.1
     # via httpx2
 httptools==0.8.0
     # via uvicorn
 httpx==0.26.0
     # via -r /w/requirements.in
-httpx2==2.17.0
+httpx2==2.18.1
     # via -r /w/requirements.in
-idna==3.20
+idna==3.21
     # via
     #   -r /w/requirements.in
     #   anyio
@@ -125,7 +125,7 @@ pydantic==2.14.4
     #   pydantic-settings
 pydantic-core==2.50.5
     # via pydantic
-pydantic-settings==2.16.3
+pydantic-settings==2.16.4
     # via -r /w/requirements.in
 pyjwt==2.15.1
     # via redis
