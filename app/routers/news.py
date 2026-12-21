@@ -13,10 +13,15 @@ from app.content import sanitize_html
 from app.database import get_db
 from app.dependencies import get_current_user, get_current_user_optional, require_admin, require_same_origin
 from app.limiter import limiter
-from app.models import NewsPost
+from app.models import NewsPost, NewsPushResult
 from app.utils import utc_iso
 
 router = APIRouter()
+
+# How long after a first publish a post with no push result reads as "pending"
+# rather than "sent before results were recorded": the news poller runs about
+# once a minute, so a fresh post's row has usually not been written yet.
+PUSH_PENDING_WINDOW = timedelta(minutes=5)
 
 
 # Pydantic schemas
@@ -41,7 +46,8 @@ class NewsPostResponse(BaseModel):
 
     ``content`` is the editor's own copy of the post markup and is returned to
     admins only (see ``_serialize_news_post``); public/anonymous callers get
-    the sanitized ``content_html`` and never the ``content`` field.
+    the sanitized ``content_html`` and never the ``content`` field. ``push``
+    (what the post's push notification reached) is admin-only the same way.
     """
     id: int
     title: str
@@ -53,6 +59,7 @@ class NewsPostResponse(BaseModel):
     published: bool
     published_at: Optional[datetime]
     pinned: bool
+    push: Optional[dict] = None  # Admin only; see _push_summary
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -62,7 +69,38 @@ class NewsPostResponse(BaseModel):
         return utc_iso(value)
 
 
-def _serialize_news_post(post: NewsPost, include_content: bool) -> dict:
+def _push_results(db: Session, posts: List[NewsPost]) -> dict:
+    """The recorded push result of each of ``posts``, by post id, in one query."""
+    ids = [post.id for post in posts]
+    if not ids:
+        return {}
+    rows = db.query(NewsPushResult).filter(NewsPushResult.post_id.in_(ids)).all()
+    return {row.post_id: row for row in rows}
+
+
+def _push_summary(post: NewsPost, result: Optional[NewsPushResult]) -> Optional[dict]:
+    """What the post's push reached; ``{"pending": True}`` for a post first
+    published within ``PUSH_PENDING_WINDOW`` whose push the poller has not
+    recorded yet; ``{"tracked": False}`` for an older post published before
+    push results were recorded; or None for one never published (nothing
+    was sent)."""
+    if result is not None:
+        return {
+            "sent_at": utc_iso(result.sent_at),
+            "people": result.people,
+            "targeted": result.targeted,
+            "succeeded": result.succeeded,
+            "failed": result.failed,
+        }
+    if post.published_at is not None:
+        if datetime.utcnow() - post.published_at < PUSH_PENDING_WINDOW:
+            return {"pending": True}
+        return {"tracked": False}
+    return None
+
+
+def _serialize_news_post(post: NewsPost, include_content: bool,
+                         push_results: Optional[dict] = None) -> dict:
     """Build the response body for a news post.
 
     ``content`` (the editor's copy of the post markup) is included only when
@@ -71,6 +109,8 @@ def _serialize_news_post(post: NewsPost, include_content: bool) -> dict:
     can never serve editor-supplied markup to a non-admin viewer. Paired with
     ``response_model_exclude_unset=True`` on the read routes, omitting the key
     here drops it from the JSON entirely rather than emitting ``null``.
+    ``push`` rides on the same switch: admins get it (``push_results`` from
+    ``_push_results``), everyone else never sees the key.
     """
     data = {
         "id": post.id,
@@ -85,6 +125,7 @@ def _serialize_news_post(post: NewsPost, include_content: bool) -> dict:
     }
     if include_content:
         data["content"] = post.content
+        data["push"] = _push_summary(post, (push_results or {}).get(post.id))
     return data
 
 
@@ -138,7 +179,9 @@ async def get_news_posts(
         published_only = True
 
     posts = news_query(db, published_only, max_age_days).offset(offset).limit(limit).all()
-    return [_serialize_news_post(post, include_content=is_admin) for post in posts]
+    push_results = _push_results(db, posts) if is_admin else {}
+    return [_serialize_news_post(post, include_content=is_admin, push_results=push_results)
+            for post in posts]
 
 
 @router.get("/{post_id}", response_model=NewsPostResponse, response_model_exclude_unset=True)
@@ -170,7 +213,8 @@ async def get_news_post(
             detail="News post not found"
         )
 
-    return _serialize_news_post(post, include_content=is_admin)
+    push_results = _push_results(db, [post]) if is_admin else {}
+    return _serialize_news_post(post, include_content=is_admin, push_results=push_results)
 
 
 @router.post("/", response_model=NewsPostResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_same_origin)])
@@ -206,7 +250,9 @@ async def create_news_post(
     db.commit()
     db.refresh(new_post)
 
-    return new_post
+    # The admin read's shape, so ``push`` says what a GET of the post would.
+    return _serialize_news_post(new_post, include_content=True,
+                                push_results=_push_results(db, [new_post]))
 
 
 @router.put("/{post_id}", response_model=NewsPostResponse, dependencies=[Depends(require_same_origin)])
@@ -251,7 +297,9 @@ async def update_news_post(
     db.commit()
     db.refresh(post)
 
-    return post
+    # The admin read's shape, so ``push`` says what a GET of the post would.
+    return _serialize_news_post(post, include_content=True,
+                                push_results=_push_results(db, [post]))
 
 
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_same_origin)])
@@ -273,6 +321,7 @@ async def delete_news_post(
             detail="News post not found"
         )
 
+    db.query(NewsPushResult).filter(NewsPushResult.post_id == post_id).delete()
     db.delete(post)
     db.commit()
 
