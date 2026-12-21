@@ -6,7 +6,10 @@
  * (docs/superpowers/specs/2026-10-10-insights-design.md, section 7). Reading
  * and listening across everyone, in sections that each load on their own, so
  * one that fails, or whose source is down, never takes the others with it.
- * Right now is read again every 30 s while the page is visible. Top users,
+ * Right now is read again every 30 s while the page is visible. Audiobook
+ * access, under it, says who Plex hasn't given the audiobook library, who the
+ * site turned away and who has listened on the site; its "Check again" asks
+ * Plex afresh (refresh=1) through the same read. Top users,
  * the listening and reading history and Top played follow Plex's own
  * dashboard (in this site's theme): each has its own quiet filters (period,
  * whose, what), and a person's card opens them in the detail dialog. Trends,
@@ -82,6 +85,14 @@ const STEPS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080, 2
 const PERIOD_KEY = 'webservarr:insights:period';
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// Audiobook access: each list shows this many people until the rest are asked
+// for, so the section keeps its skeleton's height whatever the numbers.
+const ACCESS_SHOWN = 3;
+// The drawn states that are Plex's answer about shares: a later "Check again"
+// that Plex doesn't answer keeps them rather than drawing "couldn't be checked".
+const SHARE_ANSWERS = ['missing', 'clear', 'nobody', 'no_library'];
+const AGAIN_FAILED = 'Plex couldn’t be checked again just now. Try again in a minute.';
+const LINK = 'inline-flex min-h-6 items-center rounded-[10px] px-1 text-[13px] font-semibold text-frosted-blue/70 underline underline-offset-2 hover:text-frosted-blue ' + FOCUS;
 // The heatmap's five steps, none to most; the key under it shows the same five.
 const HEAT = ['bg-frosted-blue/[0.04]', 'bg-frosted-blue/20', 'bg-frosted-blue/40', 'bg-frosted-blue/65', 'bg-frosted-blue'];
 
@@ -130,7 +141,39 @@ function dayLabel(iso) {
   }
 }
 
-/** How long ago, in words: "just now", "5 min ago", "3 hr ago", "yesterday", "4 days ago", else the day. */
+/** A day or a moment as a Date: a bare day in this browser's calendar, a
+    moment without a zone as UTC (the server's naive times are UTC). */
+function dateOf(iso) {
+  const s = text(iso);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m) return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+  if (!s) return null;
+  const d = new Date(/T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s) ? s + 'Z' : s);
+  return isFinite(d.getTime()) ? d : null;
+}
+
+/** A day short, as the access lists say it: "12 Nov", with its year when it is not this year. */
+function shortDay(iso, now) {
+  const d = dateOf(iso);
+  if (!d) return '';
+  const opts = { day: 'numeric', month: 'short' };
+  if (d.getFullYear() !== new Date(now).getFullYear()) opts.year = 'numeric';
+  try {
+    return d.toLocaleDateString('en-GB', opts);
+  } catch (e) {
+    return text(iso).slice(0, 10);
+  }
+}
+
+/** The machine-readable day for a <time>: "2026-11-12" in this browser's calendar. */
+function isoDay(iso) {
+  const d = dateOf(iso);
+  if (!d) return '';
+  const two = function (n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+}
+
+/** How long ago, in words:"just now", "5 min ago", "3 hr ago", "yesterday", "4 days ago", else the day. */
 function ago(iso, now) {
   const t = Date.parse(text(iso));
   if (!isFinite(t)) return '';
@@ -397,6 +440,345 @@ export async function mount(ctx) {
       setBody('insNow', drawNow(fresh));
     }, function (err) {
       if (!quiet(err) && window.console) console.info('Insights: Right now was not refreshed', err && err.message);
+    });
+  }
+
+  // ---- Audiobook access ----
+
+  /** A line of words with days in it: strings as text, { at } as a <time>. */
+  function phrase(cls, parts, now, tag) {
+    const p = el(tag || 'p', cls);
+    parts.forEach(function (part) {
+      if (typeof part === 'string') {
+        p.appendChild(document.createTextNode(part));
+        return;
+      }
+      const t = el('time', '', shortDay(part.at, now));
+      const day = isoDay(part.at);
+      if (day) t.setAttribute('datetime', day);
+      p.appendChild(t);
+    });
+    return p;
+  }
+
+  function initial(name) { return (Array.from(text(name).trim())[0] || '?').toUpperCase(); }
+
+  function letterCircle(key, name, cls) {
+    const c = el('span', 'inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-frosted-blue ' + cls + ' ' + hue(text(key)), initial(name));
+    c.setAttribute('aria-hidden', 'true');
+    return c;
+  }
+
+  /** One person in an access list: their letter circle, name and lines. */
+  function accessRow(p, lines) {
+    const li = el('li', 'flex items-start gap-3 py-3');
+    li.setAttribute('data-ins-access-person', text(p.key));
+    li.appendChild(letterCircle(p.key, p.name, 'size-9 text-[15px]'));
+    const body = el('div', 'min-w-0 flex-1');
+    body.appendChild(el('p', 'break-words text-[15px] font-semibold text-frosted-blue', text(p.name) || 'Someone'));
+    lines.forEach(function (l) { if (l) body.appendChild(l); });
+    li.appendChild(body);
+    return li;
+  }
+
+  /** A list of people, the first ACCESS_SHOWN shown, the rest behind "Show all N". */
+  function accessList(box, id, items, row) {
+    const list = el('ul', 'mt-2 divide-y divide-frosted-blue/10');
+    list.id = id;
+    items.forEach(function (p, i) {
+      const li = row(p);
+      if (i >= ACCESS_SHOWN) li.classList.add('hidden');
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    if (items.length <= ACCESS_SHOWN) return;
+    const all = 'Show all ' + items.length.toLocaleString();
+    const more = el('button', NEUTRAL + ' mt-2', all);
+    more.type = 'button';
+    more.setAttribute('aria-expanded', 'false');
+    more.setAttribute('aria-controls', id);
+    more.addEventListener('click', function () {
+      const open = more.getAttribute('aria-expanded') !== 'true';
+      Array.prototype.slice.call(list.children, ACCESS_SHOWN).forEach(function (li) { li.classList.toggle('hidden', !open); });
+      more.setAttribute('aria-expanded', String(open));
+      more.textContent = open ? 'Show fewer' : all;
+    }, { signal: signal });
+    box.appendChild(more);
+  }
+
+  function checkButton(cls) {
+    const b = el('button', cls, 'Check again');
+    b.type = 'button';
+    b.setAttribute('data-ins-access-check', '');
+    b.addEventListener('click', function () { checkAccess(b); }, { signal: signal });
+    return b;
+  }
+
+  /** "Checked 4 min ago · Check again", top right of the first block. */
+  function checkedLine(share, now) {
+    const p = el('p', 'flex flex-wrap items-center gap-1 ' + SMALL);
+    const said = ago(share.checked_at, now);
+    if (said) {
+      p.appendChild(document.createTextNode('Checked ' + said));
+      const dot = el('span', '', '·');
+      dot.setAttribute('aria-hidden', 'true');
+      p.appendChild(dot);
+    }
+    p.appendChild(checkButton(LINK));
+    return p;
+  }
+
+  /** The heading line with its light: the dot beside the words, never colour alone. */
+  function lightHead(light, cls, words) {
+    const p = el('p', 'flex items-start gap-2 text-[17px] font-semibold ' + cls);
+    const dot = el('span', 'ws-light ' + light + ' mt-2');
+    dot.setAttribute('aria-hidden', 'true');
+    p.appendChild(dot);
+    p.appendChild(words);
+    return p;
+  }
+
+  function settingsLink() {
+    const a = el('a', NEUTRAL + ' mt-3', 'Open Settings');
+    a.href = '/settings#integrations';
+    return a;
+  }
+
+  /** The first block, from Plex's share list: who can't open audiobooks, or that everyone can. */
+  function accessHead(box, data, share, now) {
+    if (data.section_configured !== true || share.state === 'off') {
+      const off = el('div', 'min-w-0');
+      off.setAttribute('data-ins-access-state', 'off');
+      off.appendChild(lightHead('ws-light-off', 'text-frosted-blue', el('span', 'min-w-0', 'Audiobook player is off')));
+      off.appendChild(el('p', 'mt-1 max-w-[65ch] ' + MUTED, 'No audiobook library is picked, so no one can listen on the site. ' +
+        'Pick one in Settings, under Integrations, on the Plex card.'));
+      off.appendChild(settingsLink());
+      box.appendChild(off);
+      return;
+    }
+    if (share.state === 'unavailable' || typeof share.state !== 'string') {
+      const down = el('div', 'min-w-0');
+      down.setAttribute('data-ins-access-state', 'unavailable');
+      down.appendChild(noteLine('Plex couldn’t be checked right now, so this can’t say who is missing the audiobook library.', 'plex'));
+      down.appendChild(checkButton(NEUTRAL + ' mt-3'));
+      box.appendChild(down);
+      return;
+    }
+    const top = el('div', 'flex flex-wrap items-start justify-between gap-x-6 gap-y-2');
+    const words = el('div', 'min-w-0');
+    top.appendChild(words);
+    top.appendChild(checkedLine(share, now));
+    box.appendChild(top);
+    if (share.state === 'no_library') {
+      words.setAttribute('data-ins-access-state', 'no_library');
+      words.appendChild(lightHead('ws-light-warn', 'text-status-warn-text', el('span', 'min-w-0', 'The audiobook library isn’t on your Plex any more')));
+      words.appendChild(el('p', 'mt-1 max-w-[65ch] ' + MUTED, 'The library picked in Settings wasn’t found on your Plex server, so no one can listen on the site. ' +
+        'Pick it again in Settings, under Integrations, on the Plex card.'));
+      words.appendChild(settingsLink());
+      return;
+    }
+    const totalN = num(share.total);
+    const missing = (Array.isArray(share.missing) ? share.missing : []).filter(function (m) { return m && typeof m === 'object'; });
+    const unknown = num(share.unknown);
+    if (missing.length) {
+      words.setAttribute('data-ins-access-state', 'missing');
+      const said = el('span', 'min-w-0');
+      said.appendChild(el('span', 'tabular-nums', missing.length.toLocaleString() + ' of ' + Math.max(totalN, missing.length).toLocaleString()));
+      said.appendChild(document.createTextNode((Math.max(totalN, missing.length) === 1 ? ' person' : ' people') + ' on your Plex can’t open audiobooks'));
+      words.appendChild(lightHead('ws-light-warn', 'text-status-warn-text', said));
+      words.appendChild(el('p', 'mt-1 max-w-[65ch] ' + MUTED, 'Plex hasn’t given them the audiobook library, so the site turns them away when they press play. ' +
+        'In Plex, add the library for each of them under Manage Library Access, then check again.'));
+    } else if (!totalN && !unknown) {
+      words.setAttribute('data-ins-access-state', 'nobody');
+      words.appendChild(el('p', H3, 'No one else is on your Plex yet'));
+      words.appendChild(el('p', 'mt-1 max-w-[65ch] ' + MUTED, 'When you share your Plex with someone, this checks that they can open audiobooks.'));
+    } else {
+      words.setAttribute('data-ins-access-state', 'clear');
+      words.appendChild(el('p', H3, unknown ? 'Everyone Plex answered for can open audiobooks' : 'Everyone on your Plex can open audiobooks'));
+      // Only the people Plex answered for: the rest are the "didn't say" line below.
+      const known = Math.max(totalN - unknown, 0);
+      if (known) {
+        words.appendChild(el('p', 'mt-1 max-w-[65ch] ' + MUTED, known > 1 ? 'All ' + known.toLocaleString() + ' people have the audiobook library in Plex.'
+          : unknown ? '1 person has the audiobook library in Plex.' : 'The 1 person on your Plex has the audiobook library.'));
+      }
+    }
+    if (unknown) {
+      words.appendChild(el('p', 'mt-1 ' + SMALL, 'Plex didn’t say for ' + unknown.toLocaleString() + (unknown === 1 ? ' more person.' : ' more people.')));
+    }
+    if (!missing.length) return;
+    // The names, folded: "Show who" opens them under the words.
+    const names = el('ul', 'mt-1 flex flex-wrap gap-2 hidden');
+    names.id = 'insAccessNames';
+    names.setAttribute('data-ins-access-missing', '');
+    missing.forEach(function (m) {
+      const name = text(m.name) || text(m.username) || 'Someone';
+      const li = el('li', 'flex min-w-0 max-w-full items-center gap-2 rounded-full bg-frosted-blue/[0.05] py-1 pl-1 pr-3');
+      li.appendChild(letterCircle(m.key, name, 'size-8 text-[13px]'));
+      li.appendChild(el('span', 'min-w-0 break-words text-[15px] text-frosted-blue', name));
+      names.appendChild(li);
+    });
+    const toggle = el('button', 'mt-2 -ml-2 inline-flex h-10 items-center gap-1 rounded-[10px] px-2 text-[15px] font-semibold text-frosted-blue/70 hover:text-frosted-blue ' + FOCUS);
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', names.id);
+    toggle.setAttribute('data-ins-access-who', '');
+    const said = el('span', '', 'Show who');
+    const chevron = icon('expand_more', 'text-xl');
+    toggle.appendChild(said);
+    toggle.appendChild(chevron);
+    toggle.addEventListener('click', function () {
+      const open = toggle.getAttribute('aria-expanded') !== 'true';
+      names.classList.toggle('hidden', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+      said.textContent = open ? 'Hide names' : 'Show who';
+      chevron.textContent = open ? 'expand_less' : 'expand_more';
+    }, { signal: signal });
+    box.appendChild(toggle);
+    box.appendChild(names);
+  }
+
+  function refusalRow(r, now) {
+    const n = num(r.count);
+    const lines = [];
+    if (n === 1 && shortDay(r.last_seen || r.first_seen, now)) {
+      lines.push(phrase(SMALL + ' tabular-nums', ['Once, on ', { at: r.last_seen || r.first_seen }], now));
+    } else {
+      const parts = [];
+      if (shortDay(r.first_seen, now)) parts.push('First ', { at: r.first_seen });
+      if (shortDay(r.last_seen, now)) parts.push(parts.length ? ', last ' : 'Last ', { at: r.last_seen });
+      if (n) parts.push((parts.length ? ', ' : '') + n.toLocaleString() + ' times');
+      if (parts.length) lines.push(phrase(SMALL + ' tabular-nums', parts, now));
+    }
+    if (shortDay(r.granted_at, now)) {
+      // Fixed in Plex and let in since: the green light, with its words.
+      const ok = el('p', 'mt-1 flex items-center gap-2 text-[13px] leading-5 text-status-ok-text');
+      ok.setAttribute('data-ins-access-granted', '');
+      const dot = el('span', 'ws-light ws-light-ok');
+      dot.setAttribute('aria-hidden', 'true');
+      ok.appendChild(dot);
+      ok.appendChild(phrase('', ['Can listen now, since ', { at: r.granted_at }], now, 'span'));
+      lines.push(ok);
+    }
+    return accessRow(r, lines);
+  }
+
+  function listenerRow(p, now) {
+    const parts = [];
+    if (shortDay(p.first, now)) parts.push('First ', { at: p.first });
+    if (shortDay(p.last, now)) parts.push(parts.length ? ', last ' : 'Last ', { at: p.last });
+    return accessRow(p, [parts.length ? phrase(SMALL + ' tabular-nums', parts, now) : null]);
+  }
+
+  function drawAccess(data) {
+    const now = Date.now();
+    const box = el('div', PANEL);
+    const share = data.share && typeof data.share === 'object' ? data.share : {};
+    accessHead(box, data, share, now);
+    // A failed "Check again" says so here; what was drawn stays. Screen
+    // readers hear it from the section's own live line (#insAccessLive).
+    const note = el('p', 'mt-2 empty:hidden ' + SMALL);
+    note.setAttribute('data-ins-access-note', '');
+    box.appendChild(note);
+
+    const cols = el('div', 'mt-6 grid gap-x-8 gap-y-6 border-t border-frosted-blue/10 pt-6 lg:grid-cols-2');
+    const away = el('div', 'min-w-0');
+    away.setAttribute('data-ins-access-refusals', '');
+    away.appendChild(el('h3', H3, 'Turned away'));
+    const refusals = (Array.isArray(data.refusals) ? data.refusals : []).filter(function (r) { return r && typeof r === 'object'; });
+    if (refusals.length) {
+      away.appendChild(el('p', SMALL, 'People the site stopped when they pressed play.'));
+      accessList(away, 'insAccessRefusals', refusals, function (r) { return refusalRow(r, now); });
+    } else {
+      away.appendChild(el('p', 'mt-1 ' + MUTED, 'No one has been turned away.'));
+    }
+    cols.appendChild(away);
+
+    const heard = el('div', 'min-w-0');
+    heard.setAttribute('data-ins-access-listeners', '');
+    heard.appendChild(el('h3', H3, 'Listened on the site'));
+    const ls = data.listeners && typeof data.listeners === 'object' ? data.listeners : {};
+    const listeners = (Array.isArray(ls.people) ? ls.people : []).filter(function (p) { return p && typeof p === 'object'; });
+    const many = Math.max(num(ls.count), listeners.length);
+    if (many) {
+      const off = data.section_configured !== true || share.state === 'off';
+      const line = el('p', SMALL);
+      line.appendChild(el('span', 'font-semibold text-frosted-blue tabular-nums', people(many)));
+      line.appendChild(document.createTextNode(off ? ' played an audiobook in the web player before it was turned off.'
+        : (many === 1 ? ' has' : ' have') + ' played an audiobook in the web player.'));
+      heard.appendChild(line);
+      accessList(heard, 'insAccessListeners', listeners, function (p) { return listenerRow(p, now); });
+    } else {
+      heard.appendChild(el('p', 'mt-1 ' + MUTED, 'No one has played an audiobook in the web player yet.'));
+    }
+    cols.appendChild(heard);
+    box.appendChild(cols);
+    return box;
+  }
+
+  /** What a finished "Check again" found, in one short line for the live region. */
+  function accessResult(body, share) {
+    const drawn = body.querySelector('[data-ins-access-state]');
+    const said = drawn ? drawn.getAttribute('data-ins-access-state') : '';
+    if (said === 'missing') {
+      const n = (Array.isArray(share.missing) ? share.missing : []).filter(function (m) { return m && typeof m === 'object'; }).length;
+      return 'Checked just now: ' + (n === 1 ? '1 person can’t' : n.toLocaleString() + ' people can’t') + ' open audiobooks';
+    }
+    if (said === 'clear') {
+      return num(share.unknown) ? 'Checked just now: everyone Plex answered for can open audiobooks'
+        : 'Checked just now: everyone on your Plex can open audiobooks';
+    }
+    if (said === 'nobody') return 'Checked just now: no one else is on your Plex yet';
+    if (said === 'no_library') return 'Checked just now: the audiobook library isn’t on your Plex any more';
+    if (said === 'off') return 'Checked just now: the audiobook player is off';
+    return AGAIN_FAILED;
+  }
+
+  /** "Check again": Plex asked afresh (refresh=1), through the page's one read.
+      A failure, or Plex not answering this time, keeps what is drawn and says
+      so under it. The result is read out from #insAccessLive, which sits
+      outside the redrawn body so it is always in the page. */
+  function checkAccess(btn) {
+    if (btn.getAttribute('aria-disabled') === 'true') return;
+    const gen = (state.gen.insAccess || 0) + 1;
+    state.gen.insAccess = gen;
+    const section = $('insAccess');
+    const live = $('insAccessLive');
+    btn.setAttribute('aria-disabled', 'true');
+    btn.classList.add('opacity-60');
+    section.setAttribute('aria-busy', 'true');
+    const note = section.querySelector('[data-ins-access-note]');
+    if (note) note.textContent = '';
+    if (live) live.textContent = '';
+    function kept() {
+      section.setAttribute('aria-busy', 'false');
+      btn.removeAttribute('aria-disabled');
+      btn.classList.remove('opacity-60');
+      if (note) note.textContent = AGAIN_FAILED;
+      if (live) live.textContent = AGAIN_FAILED;
+    }
+    return readLive(API + 'audiobook-access?refresh=1').then(function (data) {
+      if (signal.aborted || gen !== state.gen.insAccess) return;
+      const answer = data && typeof data === 'object' ? data : {};
+      const share = answer.share && typeof answer.share === 'object' ? answer.share : {};
+      // Plex didn't answer this time: an answer already drawn is still the best one.
+      const down = answer.section_configured === true && (share.state === 'unavailable' || typeof share.state !== 'string');
+      const drawn = section.querySelector('[data-ins-access-state]');
+      if (down && drawn && SHARE_ANSWERS.indexOf(drawn.getAttribute('data-ins-access-state')) !== -1) {
+        kept();
+        return;
+      }
+      // Focus follows the button only if it is still there: the old button, or
+      // nothing because the old button went away. Never pulled from elsewhere.
+      const at = document.activeElement;
+      const refocus = at === btn || ((!at || at === document.body) && !btn.isConnected);
+      const body = drawAccess(answer);
+      setBody('insAccess', body);
+      if (live) live.textContent = down ? AGAIN_FAILED : accessResult(body, share);
+      const again = section.querySelector('[data-ins-access-check]');
+      if (refocus && again) again.focus({ preventScroll: true });
+    }, function (err) {
+      if (quiet(err) || gen !== state.gen.insAccess) return;
+      kept();
     });
   }
 
@@ -1695,6 +2077,7 @@ export async function mount(ctx) {
 
   const first = Promise.all([
     load('insNow', 'ins-now', API + 'now', drawNow),
+    load('insAccess', 'ins-access', API + 'audiobook-access', drawAccess),
     loadTopUsers(),
     loadHistory(),
     loadPlayed(),

@@ -282,9 +282,26 @@ const BOOK_ANSWER = {
   unavailable: []
 };
 
+const LEO = 'd'.repeat(24);
+const RUTH = 'e'.repeat(24);
+const TOMAS = 'f'.repeat(24);
+const HANA = '1'.repeat(24);
+const daysAgo = (d) => new Date(Date.now() - d * 24 * H).toISOString();
+const ACCESS_ANSWER = {
+  share: { state: 'ok', total: 9, unknown: 1, checked_at: new Date(Date.now() - 4 * M).toISOString(),
+    missing: [{ key: LEO, name: 'Leo', username: 'leo' }, { key: RUTH, name: MARKUP, username: 'ruth' }] },
+  refusals: [
+    { key: LEO, name: 'Leo', first_seen: daysAgo(30), last_seen: daysAgo(3), count: 9, granted_at: null },
+    { key: RUTH, name: 'Ruth', first_seen: daysAgo(10), last_seen: daysAgo(10), count: 1, granted_at: null },
+    { key: TOMAS, name: 'Tomas', first_seen: daysAgo(20), last_seen: daysAgo(15), count: 3, granted_at: daysAgo(0) }],
+  listeners: { count: 5, people: [SAM, KIM, HANA, TOMAS, ODD].map((key, i) => ({ key, name: 'P' + i, first: daysAgo(40 + i), last: daysAgo(i) })) },
+  section_configured: true
+};
+
 function routes(over = {}) {
   return (net) => {
     net.on('/api/admin/insights/now', over.now || (() => ({ body: NOW_ANSWER })));
+    net.on('/api/admin/insights/audiobook-access', over.access || (() => ({ body: ACCESS_ANSWER })));
     net.on('/api/admin/insights/people', over.people || (() => ({ body: PEOPLE_ANSWER })));
     net.on('/api/admin/insights/person', over.person || (() => ({ body: PERSON_ANSWER })));
     net.on('/api/admin/insights/trends', over.trends || (() => ({ body: TRENDS_ANSWER })));
@@ -296,7 +313,7 @@ function routes(over = {}) {
     net.on('/api/admin/insights/top-played', over.played || (() => ({ body: PLAYED_ANSWER })));
   };
 }
-const ALL = ['#insNow', '#insTopUsers', '#insHistory', '#insTopPlayed', '#insPeople', '#insTrends', '#insBooks', '#insHabits'];
+const ALL = ['#insNow', '#insAccess', '#insTopUsers', '#insHistory', '#insTopPlayed', '#insPeople', '#insTrends', '#insBooks', '#insHabits'];
 
 async function mounted(make, over) {
   const t = make({ routes: routes(over) });
@@ -344,7 +361,7 @@ await run('the skeletons hold the page, then each section arrives in one write, 
   slow.resolve();
   await flush();
   check('every section arrived, in order', t.WS.arrived.join(',') ===
-    'ins-now,ins-top-users,ins-history,ins-top-played,ins-people,ins-trends,ins-books,ins-habits', t.WS.arrived);
+    'ins-now,ins-access,ins-top-users,ins-history,ins-top-played,ins-people,ins-trends,ins-books,ins-habits', t.WS.arrived);
   await t.clock.advance(1600);
   await m;
   check('not busy', ALL.every((s) => t.q(s).getAttribute('aria-busy') === 'false'));
@@ -897,6 +914,168 @@ await run('a filter opened by a click hands focus back to its own button, where 
   await flush();
   check('Escape gives focus back to the filter that opened it', !menuOf(t, 'insHistoryMedia') && t.doc.activeElement === btn);
   delete t.win.WSUI;
+});
+
+// ---- Audiobook access ----
+
+await run('Audiobook access: who can’t open audiobooks, folded, then shown', async (make) => {
+  const t = await mounted(make);
+  const sec = t.q('#insAccess');
+  check('it sits right under Right now', sec.previousElementSibling && sec.previousElementSibling.id === 'insNow');
+  check('one read, through the page’s path', t.net.urls('/api/admin/insights/audiobook-access').join() === '/api/admin/insights/audiobook-access');
+  check('not busy', sec.getAttribute('aria-busy') === 'false');
+  const head = rr(t.text('#insAccess [data-ins-access-state="missing"]'));
+  check('the warning: how many of how many', head.startsWith('2 of 9 people on your Plex can’t open audiobooks'), head);
+  check('the warning has its dot and its warn words, never colour alone', !!t.q('#insAccess .ws-light.ws-light-warn') &&
+    !!t.q('#insAccess .text-status-warn-text'));
+  check('the unknown line', head.includes('Plex didn’t say for 1 more person.'));
+  check('checked, in words', rr(t.text('#insAccess')).includes('Checked 4 min ago'));
+  const who = t.q('[data-ins-access-who]');
+  const names = t.q('[data-ins-access-missing]');
+  check('the names start folded', who.getAttribute('aria-expanded') === 'false' && names.classList.contains('hidden') &&
+    who.getAttribute('aria-controls') === names.id && rr(who.textContent).startsWith('Show who'));
+  who.click();
+  await flush();
+  check('Show who shows them', !names.classList.contains('hidden') && who.getAttribute('aria-expanded') === 'true' &&
+    rr(who.textContent).startsWith('Hide names'));
+  check('a name with markup is text', rr(names.textContent).includes(MARKUP) && !t.q('#insAccess img'));
+  who.click();
+  await flush();
+  check('and folds them again', names.classList.contains('hidden'));
+});
+
+await run('Audiobook access: turned away and listened, three each until Show all', async (make) => {
+  const t = await mounted(make);
+  const rows = t.qa('[data-ins-access-refusals] li');
+  check('three turned away', rows.length === 3);
+  check('first, last and how many times', /^LLeoFirst \d+ \w+( \d{4})?, last \d+ \w+( \d{4})?, 9 times$/.test(rr(rows[0].textContent)), rr(rows[0].textContent));
+  check('once is said once', /^RRuthOnce, on \d+ \w+/.test(rr(rows[1].textContent)), rr(rows[1].textContent));
+  check('the days are <time>s', rows[0].querySelectorAll('time[datetime]').length === 2);
+  const ok = rows[2].querySelector('[data-ins-access-granted]');
+  check('can listen now, with the green light and its words', !!ok && /^Can listen now, since /.test(rr(ok.textContent)) &&
+    !!ok.querySelector('.ws-light.ws-light-ok[aria-hidden="true"]') && /text-status-ok-text/.test(ok.className));
+  check('no one else is let in', !rows[0].querySelector('[data-ins-access-granted]'));
+  const heard = t.q('[data-ins-access-listeners]');
+  check('how many listened', rr(heard.textContent).includes('5 people have played an audiobook in the web player.'));
+  const shown = () => Array.from(heard.querySelectorAll('li')).filter((li) => !li.classList.contains('hidden')).length;
+  check('three shown', shown() === 3);
+  const more = heard.querySelector('button');
+  check('Show all 5, the neutral kind', rr(more.textContent) === 'Show all 5' && more.getAttribute('aria-expanded') === 'false' && !/bg-primary/.test(more.className));
+  more.click();
+  await flush();
+  check('all five', shown() === 5 && rr(more.textContent) === 'Show fewer');
+  check('the refusals have no Show all', !t.q('[data-ins-access-refusals] button'));
+});
+
+await run('Audiobook access: Check again asks Plex afresh through the one read, and keeps what is drawn when it fails', async (make) => {
+  let fail = false;
+  const clear = Object.assign({}, ACCESS_ANSWER, { share: { state: 'ok', total: 9, unknown: 0, missing: [], checked_at: new Date().toISOString() } });
+  const t = await mounted(make, { access: (url) => (fail ? { status: 429, body: {} } : { body: /refresh=1/.test(url) ? clear : ACCESS_ANSWER }) });
+  const btn = t.q('[data-ins-access-check]');
+  btn.focus();
+  btn.click();
+  await flush();
+  check('it read with refresh=1', t.net.urls('/api/admin/insights/audiobook-access').slice(-1)[0] === '/api/admin/insights/audiobook-access?refresh=1');
+  check('the all clear: quiet, no dot', rr(t.text('[data-ins-access-state="clear"]')) === 'Everyone on your Plex can open audiobooksAll 9 people have the audiobook library in Plex.' &&
+    !t.q('#insAccess .ws-light-warn') && !t.q('[data-ins-access-who]'));
+  check('checked just now', rr(t.text('#insAccess')).includes('Checked just now'));
+  check('focus stays on Check again', t.doc.activeElement === t.q('[data-ins-access-check]'));
+  fail = true;
+  const again = t.q('[data-ins-access-check]');
+  again.click();
+  await flush();
+  check('a failed check keeps what is drawn', !!t.q('[data-ins-access-state="clear"]') && !t.q('#insAccess [data-ins-failed]'));
+  check('and says so', rr(t.text('[data-ins-access-note]')) === 'Plex couldn’t be checked again just now. Try again in a minute.');
+  check('the button works again', again.getAttribute('aria-disabled') === null && t.q('#insAccess').getAttribute('aria-busy') === 'false');
+  check('the failure is read out too', t.text('#insAccessLive') === 'Plex couldn’t be checked again just now. Try again in a minute.');
+});
+
+await run('Audiobook access: Check again when Plex is down keeps the drawn answer, reads out the result, and leaves focus where the user put it', async (make) => {
+  const down = Object.assign({}, ACCESS_ANSWER, { share: { state: 'unavailable' } });
+  const clear = Object.assign({}, ACCESS_ANSWER, { share: { state: 'ok', total: 9, unknown: 0, missing: [], checked_at: new Date().toISOString() } });
+  let next = down;
+  const t = await mounted(make, { access: (url) => ({ body: /refresh=1/.test(url) ? next : ACCESS_ANSWER }) });
+  const live = t.q('#insAccessLive');
+  check('one live line, outside the redrawn body', live && live.getAttribute('role') === 'status' && !live.closest('[data-ins-body]') &&
+    t.qa('#insAccess [role=status], #insAccess [aria-live]').length === 1);
+  check('silent until asked', live.textContent === '');
+  t.q('[data-ins-access-check]').click();
+  await flush();
+  check('Plex down on refresh: the warning and its names stay', !!t.q('[data-ins-access-state="missing"]') && t.qa('[data-ins-access-missing] li').length === 2 &&
+    !t.q('[data-ins-access-state="unavailable"]'));
+  check('and it says so, seen and heard', rr(t.text('[data-ins-access-note]')) === 'Plex couldn’t be checked again just now. Try again in a minute.' &&
+    live.textContent === 'Plex couldn’t be checked again just now. Try again in a minute.');
+  check('the button works again', t.q('[data-ins-access-check]').getAttribute('aria-disabled') === null);
+
+  next = clear;
+  t.q('[data-ins-access-check]').focus();
+  t.q('[data-ins-access-check]').click();
+  await flush();
+  check('a good check is read out', live.textContent === 'Checked just now: everyone on your Plex can open audiobooks' && t.q('#insAccessLive') === live);
+  check('and the failure note is gone', t.text('[data-ins-access-note]') === '');
+
+  next = ACCESS_ANSWER;
+  t.q('[data-ins-access-check]').click();
+  await flush();
+  check('missing people are counted in the read-out', live.textContent === 'Checked just now: 2 people can’t open audiobooks');
+
+  const slow = deferred();
+  const u = await mounted(make, { access: (url) => (/refresh=1/.test(url) ? slow.promise.then(() => ({ body: clear })) : { body: ACCESS_ANSWER }) });
+  const btn = u.q('[data-ins-access-check]');
+  btn.focus();
+  btn.click();
+  await flush();
+  u.q('#insHistoryPeriod').focus();
+  slow.resolve();
+  await flush();
+  check('a slow answer leaves focus where the user moved it', u.doc.activeElement === u.q('#insHistoryPeriod'));
+  check('and still draws', !!u.q('[data-ins-access-state="clear"]'));
+
+  const first = await mounted(make, { access: () => ({ body: down }) });
+  first.q('[data-ins-access-check]').click();
+  await flush();
+  check('down from the start: still the couldn’t-be-checked state', !!first.q('[data-ins-access-state="unavailable"]') &&
+    first.text('#insAccessLive') === 'Plex couldn’t be checked again just now. Try again in a minute.');
+});
+
+await run('Audiobook access: the all clear counts only the people Plex answered for', async (make) => {
+  const said = async (total, unknown) => {
+    const t = await mounted(make, { access: () => ({ body: Object.assign({}, ACCESS_ANSWER, {
+      share: { state: 'ok', total, unknown, missing: [], checked_at: new Date().toISOString() } }) }) });
+    return rr(t.text('[data-ins-access-state="clear"]'));
+  };
+  check('9, 1 unknown', await said(9, 1) === 'Everyone Plex answered for can open audiobooksAll 8 people have the audiobook library in Plex.Plex didn’t say for 1 more person.');
+  check('2, 1 unknown', await said(2, 1) === 'Everyone Plex answered for can open audiobooks1 person has the audiobook library in Plex.Plex didn’t say for 1 more person.');
+  check('1, 1 unknown: no count line', await said(1, 1) === 'Everyone Plex answered for can open audiobooksPlex didn’t say for 1 more person.');
+  check('3, 3 unknown: no count line', await said(3, 3) === 'Everyone Plex answered for can open audiobooksPlex didn’t say for 3 more people.');
+  check('1, none unknown', await said(1, 0) === 'Everyone on your Plex can open audiobooksThe 1 person on your Plex has the audiobook library.');
+});
+
+await run('Audiobook access: player off, Plex unavailable, nothing yet, and a failed read', async (make) => {
+  const off = await mounted(make, { access: () => ({ body: { share: { state: 'off' }, refusals: [], section_configured: false,
+    listeners: { count: 1, people: [{ key: HANA, name: 'Hana', first: daysAgo(70), last: daysAgo(20) }] } } }) });
+  check('off: the empty ring and its words', rr(off.text('[data-ins-access-state="off"]')).startsWith('Audiobook player is off') &&
+    !!off.q('#insAccess .ws-light-off'));
+  const link = off.q('[data-ins-access-state="off"] a');
+  check('off: Open Settings goes to the Plex card', link && link.getAttribute('href') === '/settings#integrations');
+  check('off: past listening stays', rr(off.text('[data-ins-access-listeners]')).includes('1 person played an audiobook in the web player before it was turned off.'));
+  check('off: no one turned away', rr(off.text('[data-ins-access-refusals]')) === 'Turned awayNo one has been turned away.');
+
+  const down = await mounted(make, { access: () => ({ body: Object.assign({}, ACCESS_ANSWER, { share: { state: 'unavailable' } }) }) });
+  check('unavailable: the Plex line', rr(down.text('[data-ins-access-state="unavailable"]')).startsWith('cloud_offPlex couldn’t be checked right now'));
+  check('unavailable: its Check again', !!down.q('[data-ins-access-state="unavailable"] [data-ins-access-check]'));
+  check('unavailable: the lists still show', down.qa('[data-ins-access-refusals] li').length === 3);
+
+  const none = await mounted(make, { access: () => ({ body: { share: { state: 'ok', total: 0, unknown: 0, missing: [], checked_at: null },
+    refusals: [], listeners: { count: 0, people: [] }, section_configured: true } }) });
+  check('nothing yet: says so', rr(none.text('[data-ins-access-listeners]')) === 'Listened on the siteNo one has played an audiobook in the web player yet.');
+
+  const gone = await mounted(make, { access: () => ({ body: Object.assign({}, ACCESS_ANSWER, { share: { state: 'no_library' } }) }) });
+  check('no library: the warning and Open Settings', !!gone.q('[data-ins-access-state="no_library"] a[href="/settings#integrations"]'));
+
+  const broke = await mounted(make, { access: () => ({ status: 500, body: {} }) });
+  check('a failed read is the page’s own Try again', rr(broke.text('#insAccess [data-ins-failed]')).startsWith('This part couldn’t load.'));
+  check('and the sections below still drew', broke.qa('[data-ins-person]').length === 2);
 });
 
 console.log(`insights page: ${total - failed}/${total} checks pass`);

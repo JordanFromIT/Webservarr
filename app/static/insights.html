@@ -64,6 +64,49 @@
     </div>
   </section>
 
+  <!-- Audiobook access: who Plex hasn't given the audiobook library, who the
+       site turned away, who has listened on the site. The skeleton is the
+       problem state's own markup with its words tinted (.skel-text), names
+       folded and each list at its 3 people, so the body lands in its box. -->
+  <section id="insAccess" data-arrive="ins-access" aria-labelledby="insAccessTitle" aria-busy="true" class="mt-12">
+    <h2 id="insAccessTitle" class="text-xl font-bold leading-snug text-frosted-blue">Audiobook access</h2>
+    <div data-ins-body aria-hidden="true" class="ws-frost mt-4 rounded-card border p-4 sm:p-6">
+      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div class="min-w-0">
+          <p class="flex items-start gap-2 text-[17px] font-semibold"><span class="ws-light skel mt-2"></span><span class="skel-text">2 of 9 people on your Plex can’t open audiobooks</span></p>
+          <p class="mt-1 max-w-[65ch] text-[15px] leading-6"><span class="skel-text">Plex hasn’t given them the audiobook library, so the site turns them away when they press play. In Plex, add the library for each of them under Manage Library Access, then check again.</span></p>
+          <p class="mt-1 text-[13px] leading-5"><span class="skel-text">Plex didn’t say for 1 more person.</span></p>
+        </div>
+        <p class="flex flex-wrap items-center gap-1 text-[13px] leading-5"><span class="skel-text">Checked 4 min ago</span><span class="inline-flex min-h-6 items-center px-1 font-semibold"><span class="skel-text">Check again</span></span></p>
+      </div>
+      <span class="mt-2 -ml-2 inline-flex h-10 items-center gap-1 px-2 text-[15px] font-semibold"><span class="skel-text">Show who</span><span class="skel size-5 !rounded-full"></span></span>
+      <div class="mt-6 grid gap-x-8 gap-y-6 border-t border-frosted-blue/10 pt-6 lg:grid-cols-2">
+        <div class="min-w-0">
+          <p class="text-[17px] font-semibold"><span class="skel-text">Turned away</span></p>
+          <p class="text-[13px] leading-5"><span class="skel-text">People the site stopped when they pressed play.</span></p>
+          <div class="mt-2 divide-y divide-frosted-blue/10">
+            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Leo</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 12 Nov, last 17 Dec, 9 times</span></p></div></div>
+            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Ruth</span></p><p class="text-[13px] leading-5"><span class="skel-text">Once, on 2 Dec</span></p></div></div>
+            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Tomas</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 12 Nov, last 18 Nov, 3 times</span></p><p class="mt-1 text-[13px] leading-5"><span class="skel-text">Can listen now, since 20 Dec</span></p></div></div>
+          </div>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[17px] font-semibold"><span class="skel-text">Listened on the site</span></p>
+          <p class="text-[13px] leading-5"><span class="skel-text">5 people have played an audiobook in the web player.</span></p>
+          <div class="mt-2 divide-y divide-frosted-blue/10">
+            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Hana</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 3 Oct, last 20 Dec</span></p></div></div>
+            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Mira</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 21 Oct, last 19 Dec</span></p></div></div>
+            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Tomas</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 20 Dec, last 20 Dec</span></p></div></div>
+          </div>
+          <span class="skel mt-2 inline-flex h-10 items-center border border-transparent px-4 text-[15px] font-semibold text-transparent">Show all 5</span>
+        </div>
+      </div>
+    </div>
+    <!-- What a "Check again" found, read out. Outside the body, which is
+         redrawn, so screen readers always have it to announce from. -->
+    <p id="insAccessLive" role="status" class="sr-only"></p>
+  </section>
+
   <!-- Top users, as Plex's dashboard draws them: a card a person, most time
        first, in a row that scrolls sideways (the arrows page through it). -->
   <section id="insTopUsers" data-arrive="ins-top-users" aria-labelledby="insTopUsersTitle" aria-busy="true" class="mt-12">

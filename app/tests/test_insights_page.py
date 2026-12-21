@@ -6,6 +6,7 @@ through one readLive on the page's signal, times everything with the visit,
 writes text only and has no blue primary button.
 """
 import re
+from pathlib import Path
 import unittest
 
 try:
@@ -77,6 +78,20 @@ class Module(unittest.TestCase):
         self.assertNotRegex(code, r"(?<![.\w])fetch\(")
         self.assertEqual(re.findall(r"\bgetJSON\([^)]*\)", code), ["getJSON(url, { signal: signal })"])
         self.assertRegex(code, r"function readLive\(url\) \{\s*return WS\.getJSON\(url, \{ signal: signal \}\);")
+
+    def test_audiobook_access_is_one_section_on_the_same_read(self):
+        code = self.code(keep_strings=True)
+        self.assertIn("load('insAccess', 'ins-access', API + 'audiobook-access', drawAccess)", code)
+        # "Check again" asks Plex afresh through readLive, never a read of its own.
+        self.assertIn("readLive(API + 'audiobook-access?refresh=1')", code)
+        page = (Path(__file__).resolve().parents[1] / "static" / "insights.html").read_text(encoding="utf-8")
+        arrive = re.findall(r'data-arrive="([^"]+)"', page)
+        self.assertEqual(arrive[:3], ["ins-now", "ins-access", "ins-top-users"])
+        # One live line for what "Check again" found, a child of the section
+        # after its redrawn body, so it is in the page before anything is said.
+        section = re.search(r'<section id="insAccess".*?</section>', page, re.S).group(0)
+        self.assertRegex(section, r'(?s)</div>\s*(<!--.*?-->\s*)?<p id="insAccessLive" role="status" class="sr-only"></p>\s*</section>')
+        self.assertEqual(section.count('role="status"'), 1)
 
     def test_timers_are_the_visits(self):
         code = self.code()
