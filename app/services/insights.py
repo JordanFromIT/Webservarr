@@ -75,7 +75,7 @@ ANSWER_TTL = 5 * 60
 PLAYS_TTL = 10 * 60
 DURATIONS_TTL = 6 * 60 * 60
 PEOPLE_TTL = 60 * 60
-PEOPLE_KEY = "people:v3"                   # v3 carries the usernames (plex_share.server_people's)
+PEOPLE_KEY = "people:v4"                   # v4 drops email-shaped names (plex_share.server_people's)
 OWNER_KEY = "owner"                        # the owner plex.tv last gave, for while it can't be read
 OWNER_TTL = 90 * 24 * 60 * 60
 SESSIONS_TTL = 15
@@ -525,7 +525,8 @@ def short_name(identity: str) -> str:
 
 def names_of(db: Session, identities: Iterable[str], plex_names: Dict[str, str]) -> Dict[str, str]:
     """{identity: the name to show}: a local account's display name, a Plex
-    account's plex.tv name, else short_name."""
+    account's plex.tv name, else short_name. A name with "@" may be an email,
+    which is never shown, so it gets short_name too."""
     wanted = {i for i in identities if i}
     found: Dict[str, str] = {}
     local = {i.split(":", 1)[1]: i for i in wanted if i.startswith("local:")}
@@ -535,7 +536,8 @@ def names_of(db: Session, identities: Iterable[str], plex_names: Dict[str, str])
     for identity in wanted:
         if identity.startswith("plex:") and plex_names.get(identity[5:]):
             found[identity] = plex_names[identity[5:]]
-    return {i: found.get(i) or short_name(i) for i in wanted}
+    safe = {i: name for i, name in found.items() if name and "@" not in name}
+    return {i: safe.get(i) or short_name(i) for i in wanted}
 
 
 def audio_books(db: Session, keys: Iterable[str]) -> Dict[str, BookInfo]:

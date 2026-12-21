@@ -16,7 +16,7 @@ except Exception:  # pragma: no cover - the laptop has no app dependencies
     HAVE_APP = False
     Base = unittest.TestCase
 if HAVE_APP:
-    from app.models import BookRequester, ReadingTotal
+    from app.models import BookRequester, ReadingTotal, User
     from app.services import insights
 
 
@@ -167,6 +167,18 @@ class Habits(Base):
         self.hour(ME, f"{500 + count - 1}:1", NOW - timedelta(hours=50), 600000)
         got = insights.habits_view(self.db, self.src(plays=[]), "30d", timezone.utc)["requested"]
         self.assertEqual((got["total"], got["read"], len(got["items"])), (count, 1, insights.LIST_MAX))
+
+
+@unittest.skipUnless(HAVE_APP, "app import needs the container's dependencies")
+class Names(Base):
+    def test_a_name_that_may_be_an_email_is_never_shown(self):
+        self.add(User(uid="u-mail", username="mailer", display_name="sam@example.com", password_hash="x"),
+                 User(uid="u-sam", username="sam", display_name="Sam", password_hash="x"))
+        got = insights.names_of(self.db, ["local:u-mail", "local:u-sam", ME, THEM],
+                                {"1001": "Pat", "2002": "pat@example.com"})
+        self.assertEqual(got, {"local:u-mail": insights.short_name("local:u-mail"), "local:u-sam": "Sam",
+                               ME: "Pat", THEM: insights.short_name(THEM)})
+        self.assertFalse([n for n in got.values() if "@" in n])
 
 
 @unittest.skipUnless(HAVE_APP, "app import needs the container's dependencies")
