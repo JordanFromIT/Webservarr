@@ -26,7 +26,7 @@ from app.dependencies import require_admin
 from app.limiter import limiter
 from app.routers.book_discovery import _zone
 from app.integrations import plex_share
-from app.services import insights, insights_kavita
+from app.services import audiobook_access, insights, insights_kavita
 from app.utils import identity_key
 
 logger = logging.getLogger(__name__)
@@ -36,6 +36,7 @@ router = APIRouter()
 LIMIT = "60/minute"
 DB_DOWN = "Insights can't be read right now. Try again in a moment."
 NOT_HERE = "That person or book isn't here any more."
+CHECKED_JUST_NOW = "Checked moments ago. Try again shortly."
 KEY_PATTERN = r"^[0-9a-f]{24}$"
 Period = Literal["30d", "90d", "1y", "all"]
 # The Plex-style sections (Top users, history, Top played) also offer the last 7 days.
@@ -253,6 +254,23 @@ async def top_played(request: Request, period: Span = "30d", person: Optional[st
         src = await _sources(db, r, insights.since_of(period, insights.now_utc()))
         return insights.top_played_view(db, src, period, zone, _one(db, src, person))
     return await _answer(r, f"top-played:{period}:{person or ''}:{zone}", build)
+
+
+@router.get("/audiobook-access")
+@limiter.limit(LIMIT)
+@_db_503
+async def audiobook_access_view(request: Request, refresh: bool = False,
+                                _admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    """Who can't open the audiobook library: plex.tv shares without it
+    (kept 10 min; refresh=1 asks again, at most once per
+    audiobook_access.REFRESH_COOLDOWN, else 429 with Retry-After), refusals
+    the player recorded (never kept) and who has listened on the site
+    (services/audiobook_access.view)."""
+    try:
+        return await audiobook_access.view(db, await _redis(), refresh=refresh)
+    except audiobook_access.RefreshTooSoon as exc:
+        raise HTTPException(status_code=429, detail=CHECKED_JUST_NOW,
+                            headers={"Retry-After": str(exc.retry_after)}) from None
 
 
 @router.get("/avatar")

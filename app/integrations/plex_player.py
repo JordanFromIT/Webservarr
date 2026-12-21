@@ -114,8 +114,10 @@ def _admin() -> dict:
     """The admin Plex address and token, and the audiobook library section."""
     config = plex._get_config()
     section = (integration_config.read((LIBRARY_KEY,)).get(LIBRARY_KEY) or "").strip()
+    # Canonical decimal, as Plex writes a section key: the setting accepts
+    # "014", which must mean section 14 here and in plex_share._ref.
     return {"url": config["url"], "token": config["token"],
-            "section": section if _RATING_KEY.fullmatch(section) else ""}
+            "section": str(int(section)) if _RATING_KEY.fullmatch(section) else ""}
 
 
 def player_on() -> bool:
@@ -397,9 +399,17 @@ async def library_access(session: dict, session_id: Optional[str] = None, force:
         logger.warning("Plex has no /library/sections for the listener's token")
         raise PlayerUnavailable("Plex is unavailable")
     readable = {str(d.get("key")) for d in _items(container, "Directory")}
+    # Recorded for the admin (services/audiobook_access), best effort: neither
+    # call raises, and nothing is kept in the session. Off the event loop, so a
+    # write lock held elsewhere stalls only this request, not the worker.
+    from app.routers.tickets import account_identity      # the router module imports the services
+    from app.services import audiobook_access
+    identity = account_identity(session)
     if admin["section"] not in readable:
         logger.info("The listener's share does not include the audiobook library")
+        await asyncio.to_thread(audiobook_access.note_refusal, identity, admin["section"])
         raise NoLibraryAccess("This account cannot read the audiobook library")
+    await asyncio.to_thread(audiobook_access.note_granted, identity)
 
     if blob:
         raw = json.dumps({**blob, "section": admin["section"]})

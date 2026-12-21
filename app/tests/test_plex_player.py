@@ -15,6 +15,10 @@ token is ever sent in a query string or written to a log line.
 import asyncio
 import json
 import logging
+import os
+import sqlite3
+import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -23,8 +27,12 @@ from urllib.parse import parse_qs, urlsplit
 try:
     import httpx
     from app.integrations import plex_player as pp
-    # Taken before any test patches httpx.AsyncClient.
+    from app.models import AudiobookRefusal
+    from app.services import audiobook_access
+    from app.tests.helpers import make_sessionmaker
+    # Taken before any test patches httpx.AsyncClient (or BridgeBase _admin).
     RealAsyncClient = httpx.AsyncClient
+    real_admin = pp._admin
     HAVE_APP = True
 except Exception:  # pragma: no cover - the laptop has no app dependencies
     HAVE_APP = False
@@ -332,10 +340,13 @@ class BridgeBase(unittest.TestCase):
         self.plex = FakePlex()
         self.update_session = mock.AsyncMock()
         self.admin = {"url": ADMIN_URL, "token": ADMIN_TOKEN, "section": SECTION}
+        # The library check records refusals: an in-memory database, never the instance's.
+        self.Session = make_sessionmaker()
         patches = [
             mock.patch.object(pp.httpx, "AsyncClient", self.plex.client_factory()),
             mock.patch.object(pp, "_admin", lambda: dict(self.admin)),
             mock.patch.object(pp.session_manager, "update_session", self.update_session),
+            mock.patch.object(audiobook_access, "SessionLocal", self.Session),
         ]
         for p in patches:
             p.start()
@@ -2311,6 +2322,25 @@ class LibraryAccess(BridgeBase):
         self.assertIsInstance(ctx.exception, pp.NoServerAccess)
         self.assertNotIn("section", self.cached_blob())
 
+    def configured(self, setting):
+        """_admin itself, with the setting read as `setting`."""
+        with mock.patch.object(pp.plex, "_get_config", lambda: {"url": ADMIN_URL, "token": ADMIN_TOKEN}), \
+             mock.patch.object(pp.integration_config, "read", return_value={pp.LIBRARY_KEY: setting}):
+            return real_admin()["section"]
+
+    def test_the_setting_is_read_as_plex_writes_a_section_key(self):
+        for setting, section in (("14", "14"), (" 14 ", "14"), ("014", "14"), ("0", "0"), ("", ""),
+                                 ("x14", ""), ("-14", ""), ("1" * 21, "")):
+            with self.subTest(setting=setting):
+                self.assertEqual(self.configured(setting), section)
+
+    def test_a_leading_zero_setting_lets_a_listener_who_can_read_the_section_through(self):
+        # The setting's pattern [0-9]{1,9} accepts "014"; Plex lists section 14 as "14".
+        self.admin["section"] = self.configured("014")
+        out = self.run_async(pp.library_access(listener(), session_id=SID))
+        self.assertEqual(out["token"], SERVER_TOKEN)
+        self.assertEqual(self.cached_blob()["section"], SECTION)
+
     def test_the_check_is_remembered_with_the_cached_access(self):
         session = listener()
         self.run_async(pp.library_access(session, session_id=SID))
@@ -2369,6 +2399,191 @@ class LibraryAccess(BridgeBase):
             self.run_async(pp.library_access(listener(), session_id=SID))
         self.admin["section"] = SECTION
         self.assertTrue(pp.player_on())
+
+    # --- Refusals recorded for the admin (services/audiobook_access) ---
+
+    IDENTITY = "plex:990001"
+
+    def refused_listener(self, **extra):
+        return listener(user_id="990001", plex_account_id="990001", **extra)
+
+    def refusal_row(self):
+        db = self.Session()
+        try:
+            return db.query(AudiobookRefusal).filter(AudiobookRefusal.identity == self.IDENTITY).first()
+        finally:
+            db.close()
+
+    def refuse(self, at):
+        with mock.patch.object(audiobook_access, "_now_utc", return_value=at), \
+                self.assertRaises(pp.NoLibraryAccess):
+            self.run_async(pp.library_access(self.refused_listener(), session_id=SID))
+
+    def test_a_refusal_is_recorded_by_account_identity(self):
+        self.plex.sections = {SERVER_TOKEN: ["5"]}
+        at = datetime(2026, 1, 2, 3, 4, 5)
+        self.refuse(at)
+        row = self.refusal_row()
+        self.assertIsNotNone(row)
+        self.assertEqual((row.section, row.first_seen, row.last_seen, row.count, row.granted_at),
+                         (SECTION, at, at, 1, None))
+
+    def test_a_repeat_refusal_counts_up_and_keeps_the_first_seen(self):
+        self.plex.sections = {SERVER_TOKEN: ["5"]}
+        first, later = datetime(2026, 1, 2, 3, 4, 5), datetime(2026, 1, 9, 10, 11, 12)
+        self.refuse(first)
+        self.refuse(later)
+        row = self.refusal_row()
+        self.assertEqual((row.first_seen, row.last_seen, row.count), (first, later, 2))
+
+    def test_a_later_pass_marks_the_account_as_granted(self):
+        self.plex.sections = {SERVER_TOKEN: ["5"]}
+        self.refuse(datetime(2026, 1, 2, 3, 4, 5))
+        self.plex.sections = {}
+        granted = datetime(2026, 1, 3, 0, 0, 0)
+        with mock.patch.object(audiobook_access, "_now_utc", return_value=granted):
+            self.run_async(pp.library_access(self.refused_listener(), session_id=SID))
+        row = self.refusal_row()
+        self.assertEqual((row.count, row.granted_at), (1, granted))
+
+    def test_a_pass_with_no_refusal_records_nothing(self):
+        self.run_async(pp.library_access(self.refused_listener(), session_id=SID))
+        self.assertIsNone(self.refusal_row())
+
+    def test_a_database_failure_still_refuses_unchanged(self):
+        self.plex.sections = {SERVER_TOKEN: ["5"]}
+        broken = mock.Mock(side_effect=RuntimeError("database is down"))
+        with mock.patch.object(audiobook_access, "SessionLocal", broken), \
+                self.assertLogs(pp.logger, level="INFO") as logs, \
+                self.assertRaises(pp.NoLibraryAccess) as ctx:
+            self.run_async(pp.library_access(self.refused_listener(), session_id=SID))
+        broken.assert_called_once()
+        self.assertIs(type(ctx.exception), pp.NoLibraryAccess)
+        self.assertEqual(str(ctx.exception), "This account cannot read the audiobook library")
+        self.assertIn("The listener's share does not include the audiobook library", logs.output[-1])
+        self.assertNotIn("section", self.cached_blob())
+
+    def test_a_database_failure_still_grants_access(self):
+        broken = mock.Mock(side_effect=RuntimeError("database is down"))
+        with mock.patch.object(audiobook_access, "SessionLocal", broken):
+            out = self.run_async(pp.library_access(self.refused_listener(), session_id=SID))
+        broken.assert_called_once()
+        self.assertEqual(out["token"], SERVER_TOKEN)
+        self.assertEqual(self.cached_blob()["section"], SECTION)
+
+    def test_a_recorded_refusal_is_not_cached(self):
+        self.plex.sections = {SERVER_TOKEN: ["5"]}
+        self.refuse(datetime(2026, 1, 2, 3, 4, 5))
+        blob = self.cached_blob()
+        self.assertNotIn("section", blob)
+        # The next request with the same cached access asks Plex again and counts again.
+        n = len(self.plex.calls)
+        with mock.patch.object(audiobook_access, "_now_utc", return_value=datetime(2026, 1, 2, 3, 5, 0)), \
+                self.assertRaises(pp.NoLibraryAccess):
+            self.run_async(pp.library_access(self.refused_listener(**{pp.SERVER_FIELD: json.dumps(blob)}),
+                                             session_id=SID))
+        self.assertIn("/library/sections", [c.url.path for c in self.plex.calls[n:]])
+        self.assertEqual(self.refusal_row().count, 2)
+
+
+@unittest.skipUnless(HAVE_APP, "app import needs the container's dependencies")
+class LibraryAccessUnderWriteLock(BridgeBase):
+    """Recording a refusal or a grant while another connection holds SQLite's
+    write lock waits off the event loop: the worker keeps serving."""
+
+    IDENTITY = "plex:990001"
+    BUSY_TIMEOUT = 0.5   # SQLite's wait for the lock (the app's is 5 s)
+    MAX_STALL = 0.25     # the longest the event loop may go without a turn
+
+    def setUp(self):
+        super().setUp()
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from app.database import Base
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "lock.db")
+        engine = create_engine(f"sqlite:///{path}",
+                               connect_args={"check_same_thread": False, "timeout": self.BUSY_TIMEOUT})
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        self.Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        p = mock.patch.object(audiobook_access, "SessionLocal", self.Session)
+        p.start()
+        self.addCleanup(p.stop)
+        self.path = path
+
+    def hold_write_lock(self):
+        other = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        return other
+
+    def add_refusal(self):
+        db = self.Session()
+        try:
+            at = datetime(2026, 1, 2, 3, 4, 5)
+            db.add(AudiobookRefusal(identity=self.IDENTITY, section=SECTION, first_seen=at, last_seen=at, count=1))
+            db.commit()
+        finally:
+            db.close()
+
+    def check(self):
+        """(outcome, seconds library_access took, longest event loop stall)."""
+        gaps = []
+
+        async def ticker(stop):
+            last = time.monotonic()
+            while not stop.is_set():
+                await asyncio.sleep(0.02)
+                now = time.monotonic()
+                gaps.append(now - last)
+                last = now
+
+        async def main():
+            stop = asyncio.Event()
+            task = asyncio.create_task(ticker(stop))
+            await asyncio.sleep(0.05)
+            started = time.monotonic()
+            try:
+                await pp.library_access(listener(user_id="990001", plex_account_id="990001"), session_id=SID)
+                outcome = "granted"
+            except pp.NoLibraryAccess:
+                outcome = "refused"
+            took = time.monotonic() - started
+            stop.set()
+            await task
+            return outcome, took
+
+        outcome, took = asyncio.run(main())
+        return outcome, took, max(gaps)
+
+    def test_a_refusal_waits_for_the_lock_off_the_event_loop(self):
+        self.plex.sections = {SERVER_TOKEN: ["5"]}
+        self.hold_write_lock()
+        with self.assertLogs(audiobook_access.logger, level="WARNING"):
+            outcome, took, stall = self.check()
+        self.assertEqual(outcome, "refused")
+        self.assertGreaterEqual(took, self.BUSY_TIMEOUT)   # the write really waited for the lock
+        self.assertLess(stall, self.MAX_STALL)
+
+    def test_a_grant_waits_for_the_lock_off_the_event_loop(self):
+        self.add_refusal()
+        self.hold_write_lock()
+        with self.assertLogs(audiobook_access.logger, level="WARNING"):
+            outcome, took, stall = self.check()
+        self.assertEqual(outcome, "granted")
+        self.assertGreaterEqual(took, self.BUSY_TIMEOUT)
+        self.assertLess(stall, self.MAX_STALL)
+
+    def test_a_pass_with_nothing_to_mark_never_waits_for_the_lock(self):
+        self.hold_write_lock()
+        with mock.patch.object(audiobook_access.logger, "warning") as warning:
+            outcome, took, stall = self.check()
+        self.assertEqual(outcome, "granted")
+        self.assertLess(took, self.BUSY_TIMEOUT)
+        warning.assert_not_called()
 
 
 class Cover(BridgeBase):

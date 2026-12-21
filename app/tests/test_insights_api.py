@@ -281,6 +281,132 @@ class Routes(Base):
             self.assertIn(("get", path), found)
 
 
+class AudiobookAccessRoute(Base):
+    """GET /api/admin/insights/audiobook-access, with plex.tv faked."""
+    PATH = "/api/admin/insights/audiobook-access"
+
+    def setUp(self):
+        super().setUp()
+        from app.auth import session_manager
+        from app.integrations import plex_share
+        from app.limiter import limiter
+        from app.services import audiobook_access
+        from app.tests.test_ticket_claim_signin import FakeRedis
+        self.limiter, self.access = limiter, audiobook_access
+        self.redis = FakeRedis()
+        self.gaps = mock.AsyncMock(return_value={
+            "state": "ok", "total": 4, "unknown": 1, "checked_at": "2026-10-10T12:00:00.000Z",
+            "missing": [{"id": "3003", "name": "Robin", "username": "robin-reads"}]})
+        for p in (mock.patch.object(session_manager, "get_redis", mock.AsyncMock(return_value=self.redis)),
+                  mock.patch("app.routers.setup.is_setup_completed", return_value=True),
+                  mock.patch("app.integrations.config.SessionLocal", self.Session),
+                  mock.patch.object(plex_share, "audiobook_share_gaps", self.gaps),
+                  mock.patch.object(insights, "plex_people",
+                                    mock.AsyncMock(return_value=("1001", {"1001": "Sam", "2002": "Alex"})))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(helpers.reset_overrides)
+        self.add(Setting(key="integration.plex.audiobook_library", value="14"))
+
+    def get(self, path=PATH, user=None):
+        return helpers.api_client(self.Session, user=user or dict(helpers.ADMIN)).get(path)
+
+    def fixture(self):
+        from app.models import AudiobookRefusal
+        self.add(AudiobookRefusal(identity=THEM, section="14", first_seen=datetime(2026, 10, 1, 9),
+                                  last_seen=datetime(2026, 10, 9, 18, 30), count=3, granted_at=None),
+                 ListeningPosition(identity=ME, book_key="5:1", track_key="6", offset_ms=0, duration_ms=0,
+                                   updated_at=datetime(2026, 10, 10, 8), device="Chrome", source="web"),
+                 ListeningLog(identity=ME, book_key="5:1", track_key="6", offset_ms=0, event="play",
+                              at=datetime(2026, 9, 20, 21), source="web"))
+
+    def test_the_admin_gets_the_whole_answer_keyed_never_by_identity(self):
+        self.fixture()
+        r = self.get()
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json(), {
+            "share": {"state": "ok", "total": 4, "unknown": 1, "checked_at": "2026-10-10T12:00:00.000Z",
+                      "missing": [{"key": identity_key("plex:3003"), "name": "Robin", "username": "robin-reads"}]},
+            "refusals": [{"key": identity_key(THEM), "name": "Alex", "first_seen": "2026-10-01T09:00:00.000Z",
+                          "last_seen": "2026-10-09T18:30:00.000Z", "count": 3, "granted_at": None}],
+            "listeners": {"count": 1, "people": [{"key": identity_key(ME), "name": "Sam",
+                                                  "first": "2026-09-20T21:00:00.000Z",
+                                                  "last": "2026-10-10T08:00:00.000Z"}]},
+            "section_configured": True})
+        for raw in ("plex:", "1001", "2002", "3003"):
+            self.assertNotIn(raw, r.text)
+
+    def test_a_member_is_refused(self):
+        self.assertEqual(self.get(user=dict(helpers.MEMBER)).status_code, 403)
+        self.gaps.assert_not_called()
+
+    def test_kept_ten_minutes_and_refresh_asks_again(self):
+        self.get()
+        self.get()
+        self.assertEqual(self.gaps.await_count, 1)
+        self.assertEqual(self.access.SHARES_TTL, 10 * 60)
+        self.get(self.PATH + "?refresh=1")
+        self.assertEqual(self.gaps.await_count, 2)
+
+    def test_plex_tv_down_is_200_unavailable(self):
+        from app.integrations import plex_share
+        self.gaps.side_effect = plex_share.PlexShareUnavailable("Plex didn't answer")
+        r = self.get()
+        self.assertEqual((r.status_code, r.json()["share"]), (200, {"state": "unavailable"}))
+
+    def test_a_database_that_cannot_be_read_is_503(self):
+        from sqlalchemy.exc import OperationalError
+        with mock.patch.object(self.access, "refusals", side_effect=OperationalError("x", {}, Exception())):
+            self.assertEqual(self.get().status_code, 503)
+
+    def test_a_second_refresh_inside_the_cooldown_is_429_with_retry_after(self):
+        self.redis.ttl = mock.AsyncMock(return_value=23)
+        self.assertEqual(self.get(self.PATH + "?refresh=1").status_code, 200)
+        r = self.get(self.PATH + "?refresh=1")
+        self.assertEqual((r.status_code, r.headers.get("Retry-After")), (429, "23"), r.text)
+        self.assertNotIn("@", r.text)
+        self.assertEqual(self.gaps.await_count, 1)
+        self.assertEqual(self.get().status_code, 200)          # a plain load is never held back
+        self.assertEqual(self.gaps.await_count, 1)
+
+    def test_with_redis_down_a_refresh_is_200(self):
+        from redis.exceptions import ConnectionError as RedisConnectionError
+        down = mock.Mock()
+        down.get = down.set = down.ttl = mock.AsyncMock(side_effect=RedisConnectionError("down"))
+        with mock.patch("app.auth.session_manager.get_redis", mock.AsyncMock(return_value=down)):
+            codes = [self.get(self.PATH + "?refresh=1").status_code for _ in range(2)]
+        self.assertEqual((codes, self.gaps.await_count), ([200, 200], 2))
+
+    def test_an_email_never_comes_back_as_a_name(self):
+        from app.models import AudiobookRefusal
+        email = "robin@example.com"
+        self.gaps.return_value = {"state": "ok", "total": 1, "unknown": 0, "checked_at": "2026-10-10T12:00:00.000Z",
+                                  "missing": [{"id": 3003, "name": email, "username": email}]}
+        insights.plex_people.return_value = ("1001", {"1001": email, "2002": email, "3003": email})
+        self.fixture()
+        self.add(AudiobookRefusal(identity="plex:3003", section="14", first_seen=datetime(2026, 10, 1, 9),
+                                  last_seen=datetime(2026, 10, 2, 9), count=1, granted_at=None))
+        r = self.get()
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotIn("@", r.text)
+        got = r.json()
+        self.assertEqual(got["share"]["missing"][0]["name"], "Account 3003")
+        self.assertEqual({p["name"] for p in got["refusals"]}, {"Account 2002", "Account 3003"})
+        self.assertEqual(got["listeners"]["people"][0]["name"], "Account 1001")
+
+    def test_the_route_is_rate_limited(self):
+        client = helpers.api_client(self.Session, user=dict(helpers.ADMIN))
+        self.limiter.enabled = True
+        self.limiter.reset()
+        self.addCleanup(self.limiter.reset)
+        codes = [client.get(self.PATH).status_code for _ in range(61)]
+        self.assertEqual((codes.count(200), codes[-1]), (60, 429))
+
+    def test_the_settings_gate_sweeps_the_route(self):
+        from app.tests.test_settings_gate import _admin_operations
+        self.assertIn(("get", self.PATH), set(_admin_operations()))
+
+
 class OwnerWhilePlexTvIsDown(Base):
     """Spec section 11: plex.tv down changes the names, never whose time counts.
     Plex numbers the owner 1 in its history and sessions."""

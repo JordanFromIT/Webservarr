@@ -949,6 +949,25 @@ class EbookPlace(Base):
         return f"<EbookPlace(identity='{self.identity}', book_id={self.book_id})>"
 
 
+class AudiobookRefusal(Base):
+    """A Plex account the audiobook library check turned away: its share does
+    not include the audiobook library (services/audiobook_access.py). One row
+    per account identity, counting refused checks; `granted_at` is set when a
+    later check passes and cleared by the next refusal. No names, usernames,
+    emails or tokens."""
+    __tablename__ = "audiobook_refusals"
+
+    identity = Column(String(255), primary_key=True)               # always plex:<id>
+    section = Column(String(20), nullable=False)                   # the configured key at refusal time
+    first_seen = Column(DateTime, nullable=False)                  # naive UTC
+    last_seen = Column(DateTime, nullable=False)                   # naive UTC
+    count = Column(Integer, nullable=False, default=0)
+    granted_at = Column(DateTime, nullable=True)                   # naive UTC
+
+    def __repr__(self):
+        return f"<AudiobookRefusal(identity='{self.identity}', count={self.count})>"
+
+
 class NewsPushResult(Base):
     """What the push for one news post reached: accounts notified, devices
     targeted, and how many sends succeeded or failed. A later push of the
