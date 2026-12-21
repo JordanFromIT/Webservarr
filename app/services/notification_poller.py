@@ -28,12 +28,14 @@ from typing import Optional, Set
 
 import httpx
 import redis.asyncio as aioredis
+from sqlalchemy import DateTime, Integer, literal, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Notification, NewsPost, PushSubscription, Setting, Ticket, TicketComment
-from app.services.push import send_push_to_users
+from app.models import Notification, NewsPost, NewsPushResult, PushSubscription, Setting, Ticket, TicketComment
+from app.services.push import dispatch_push, send_push_to_users
 from app.services import access_requests, status_feed
 from app.utils import identity_email
 
@@ -885,11 +887,9 @@ async def _poll_news(r: aioredis.Redis) -> None:
         if not new_posts:
             return
 
-        # Collect all known emails (sessions + push subscriptions)
+        # Collect all known emails (sessions + push subscriptions). With none,
+        # each post still gets its 0/0 push result below.
         all_emails = await _collect_recipient_emails(r, db)
-
-        if not all_emails:
-            return
 
         for post in new_posts:
             ref_id = f"news:{post.id}"
@@ -902,14 +902,49 @@ async def _poll_news(r: aioredis.Redis) -> None:
                 if notif:
                     notified_emails.append(email)
 
+            post_id = post.id  # read before a rollback expires it
+            result = {"attempted": 0, "succeeded": 0}
             if notified_emails:
-                await send_push_to_users(
-                    notified_emails,
-                    "New announcement",
-                    post.title,
-                    "news",
-                    url="/",
-                )
+                try:
+                    result = await dispatch_push(
+                        notified_emails,
+                        "New announcement",
+                        post.title,
+                        "news",
+                        url="/",
+                    )
+                except Exception as exc:  # noqa: BLE001 - the notifications are saved; a push is best effort
+                    logger.warning("Poller: the push for news post %s could not be sent: %s",
+                                   post_id, type(exc).__name__)
+
+            # What this push reached, for the admin's News page: counts only,
+            # also when nobody was notified or no device was targeted (0/0).
+            # The first sent_at is kept; a later pass adds to the counts only
+            # when it notified someone, and one that notified nobody leaves
+            # the row alone. Written only while the post still exists (one
+            # statement), so a post deleted mid-push leaves no row for its
+            # id's next owner. Best effort: a failed write costs no other post.
+            attempted, succeeded = result["attempted"], result["succeeded"]
+            counts = {"people": len(notified_emails), "targeted": attempted,
+                      "succeeded": succeeded, "failed": attempted - succeeded}
+            sent_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            R = NewsPushResult
+            names = ["post_id", "sent_at", *counts]
+            row = select(NewsPost.id, literal(sent_at, DateTime()),
+                         *(literal(n, Integer()) for n in counts.values())).where(NewsPost.id == post_id)
+            stmt = sqlite_insert(R).from_select(names, row)
+            if notified_emails:
+                stmt = stmt.on_conflict_do_update(index_elements=[R.post_id], set_={
+                    name: getattr(R, name) + n for name, n in counts.items()})
+            else:
+                stmt = stmt.on_conflict_do_nothing(index_elements=[R.post_id])
+            try:
+                db.execute(stmt)
+                db.commit()
+            except Exception as exc:
+                db.rollback()
+                logger.warning("Poller: could not record the push result for news post %s: %s",
+                               post_id, type(exc).__name__)
     finally:
         db.close()
 

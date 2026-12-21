@@ -947,3 +947,20 @@ class EbookPlace(Base):
 
     def __repr__(self):
         return f"<EbookPlace(identity='{self.identity}', book_id={self.book_id})>"
+
+
+class NewsPushResult(Base):
+    """What the push for one news post reached: accounts notified, devices
+    targeted, and how many sends succeeded or failed. A later push of the
+    same post adds to the counts (services/notification_poller._poll_news)."""
+    __tablename__ = "news_push_results"
+
+    post_id = Column(Integer, primary_key=True)                    # news_posts.id
+    sent_at = Column(DateTime, nullable=False)                     # naive UTC
+    people = Column(Integer, nullable=False, default=0)
+    targeted = Column(Integer, nullable=False, default=0)
+    succeeded = Column(Integer, nullable=False, default=0)
+    failed = Column(Integer, nullable=False, default=0)
+
+    def __repr__(self):
+        return f"<NewsPushResult(post_id={self.post_id})>"

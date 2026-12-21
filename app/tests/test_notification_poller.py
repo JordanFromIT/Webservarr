@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 try:
-    from app.models import NewsPost, Notification, PushSubscription, Setting, StatusUpdate, Ticket, TicketComment
+    from app.models import NewsPost, NewsPushResult, Notification, PushSubscription, Setting, StatusUpdate, Ticket, TicketComment
     from app.services import notification_poller as poller
     from sqlalchemy.orm import Session as SASession
 
@@ -257,10 +257,11 @@ class NewsBaselineTests(unittest.TestCase):
 
     def _poll(self):
         async def fake_push(*a, **kw):
-            return 1
+            return {"attempted": 1, "succeeded": 1}
 
         with mock.patch.object(poller, "SessionLocal", self.Session), \
-             mock.patch.object(poller, "send_push_to_users", fake_push):
+             mock.patch.object(poller, "dispatch_push", fake_push), \
+             mock.patch.object(poller, "send_push_to_users", side_effect=AssertionError("news uses dispatch_push")):
             run(poller._poll_news(self.r))
 
     def _count(self):
@@ -278,6 +279,238 @@ class NewsBaselineTests(unittest.TestCase):
         self.r.store["poller:news:last_check"] = b"2026-01-01T11:00:00"
         self._poll()
         self.assertEqual(self._count(), 1)
+
+
+@unittest.skipUnless(HAVE_APP, "app import needs the container's dependencies")
+class NewsPushResultTests(unittest.TestCase):
+    """Each news post the poller pushes gets one row of counts for the admin:
+    people notified, devices targeted, succeeded and failed. No emails."""
+
+    EMAILS = ("reader-one@example.com", "reader-two@example.com", "reader-off@example.com")
+
+    def setUp(self):
+        self.Session = make_session_factory()
+        self.r = FakeRedis()
+        self.r.store["poller:news:last_check"] = b"2026-01-01T11:00:00"
+        self.dispatched = []
+        self.results = {}
+        self.on_dispatch = None  # called with the post title, before the result is returned
+        db = self.Session()
+        try:
+            for i, email in enumerate(self.EMAILS):
+                db.add(PushSubscription(user_email=email, endpoint=f"https://push.example.com/{i}",
+                                        p256dh="p", auth="a"))
+            # One reader turned news notifications off.
+            db.add(Setting(key=f"notify.{poller._email_hash(self.EMAILS[2])}.news", value="false"))
+            db.commit()
+        finally:
+            db.close()
+
+    def _post(self, title, minute=0):
+        db = self.Session()
+        try:
+            post = NewsPost(title=title, content="x", content_html="x", author_id="1", author_name="admin",
+                            published=True, published_at=datetime(2026, 1, 1, 12, minute))
+            db.add(post)
+            db.commit()
+            return post.id
+        finally:
+            db.close()
+
+    def _poll(self):
+        async def fake_dispatch(emails, title, body, category, url="/"):
+            self.dispatched.append((sorted(emails), body, category))
+            if self.on_dispatch:
+                self.on_dispatch(body)
+            return self.results.get(body, {"attempted": 0, "succeeded": 0})
+
+        with mock.patch.object(poller, "SessionLocal", self.Session), \
+             mock.patch.object(poller, "dispatch_push", fake_dispatch), \
+             mock.patch.object(poller, "send_push_to_users", side_effect=AssertionError("news uses dispatch_push")):
+            run(poller._poll_news(self.r))
+
+    def _rows(self):
+        db = self.Session()
+        try:
+            return {row.post_id: (row.people, row.targeted, row.succeeded, row.failed)
+                    for row in db.query(NewsPushResult).all()}
+        finally:
+            db.close()
+
+    def _sent_at(self, post_id):
+        db = self.Session()
+        try:
+            return db.query(NewsPushResult.sent_at).filter(NewsPushResult.post_id == post_id).scalar()
+        finally:
+            db.close()
+
+    def _delete(self, model, *criteria):
+        db = self.Session()
+        try:
+            db.query(model).filter(*criteria).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()
+
+    def _row_values(self):
+        db = self.Session()
+        try:
+            return [str(getattr(row, c.name)) for row in db.query(NewsPushResult).all()
+                    for c in NewsPushResult.__table__.columns]
+        finally:
+            db.close()
+
+    def test_a_row_records_people_devices_and_outcome(self):
+        post_id = self._post("Maintenance tonight")
+        self.results["Maintenance tonight"] = {"attempted": 3, "succeeded": 2}
+        self._poll()
+        self.assertEqual(self.dispatched, [(sorted(self.EMAILS[:2]), "Maintenance tonight", "news")])
+        self.assertEqual(self._rows(), {post_id: (2, 3, 2, 1)})
+
+    def test_a_post_that_reached_no_device_still_gets_a_row(self):
+        post_id = self._post("Quiet news")
+        self._poll()
+        self.assertEqual(self._rows(), {post_id: (2, 0, 0, 0)})
+
+    def test_a_post_nobody_is_notified_of_gets_a_zero_row_and_no_push(self):
+        post_id = self._post("Already announced")
+        db = self.Session()
+        try:
+            for email in self.EMAILS[:2]:
+                db.add(Notification(user_email=email, category="news", title="New announcement",
+                                    body="Already announced", reference_id=f"news:{post_id}"))
+            db.commit()
+        finally:
+            db.close()
+        self._poll()
+        self.assertEqual(self.dispatched, [])
+        self.assertEqual(self._rows(), {post_id: (0, 0, 0, 0)})
+
+    def test_a_later_push_of_the_same_post_adds_to_the_row(self):
+        post_id = self._post("Maintenance tonight")
+        self.results["Maintenance tonight"] = {"attempted": 2, "succeeded": 2}
+        self._poll()
+        # A new reader arrives; the post is seen again (the stored check is older).
+        db = self.Session()
+        try:
+            db.add(PushSubscription(user_email="reader-new@example.com", endpoint="https://push.example.com/n",
+                                    p256dh="p", auth="a"))
+            db.commit()
+        finally:
+            db.close()
+        self.r.store["poller:news:last_check"] = b"2026-01-01T11:00:00"
+        self.results["Maintenance tonight"] = {"attempted": 1, "succeeded": 0}
+        self._poll()
+        self.assertEqual(self.dispatched[-1][0], ["reader-new@example.com"])
+        self.assertEqual(self._rows(), {post_id: (3, 3, 2, 1)})
+
+    def test_a_later_push_keeps_the_first_sent_at(self):
+        post_id = self._post("Maintenance tonight")
+        self.results["Maintenance tonight"] = {"attempted": 2, "succeeded": 2}
+        self._poll()
+        first = self._sent_at(post_id)
+        db = self.Session()
+        try:
+            db.add(PushSubscription(user_email="reader-new@example.com", endpoint="https://push.example.com/n",
+                                    p256dh="p", auth="a"))
+            db.commit()
+        finally:
+            db.close()
+        self.r.store["poller:news:last_check"] = b"2026-01-01T11:00:00"
+        self._poll()
+        self.assertEqual(len(self.dispatched), 2)
+        self.assertEqual(self._sent_at(post_id), first)
+
+    def test_a_later_pass_that_notifies_nobody_leaves_the_row_alone(self):
+        post_id = self._post("Maintenance tonight")
+        self.results["Maintenance tonight"] = {"attempted": 2, "succeeded": 1}
+        self._poll()
+        first = self._sent_at(post_id)
+        # Seen again: everyone already has it (dedup), so nothing is dispatched.
+        self.r.store["poller:news:last_check"] = b"2026-01-01T11:00:00"
+        self._poll()
+        self.assertEqual(len(self.dispatched), 1)
+        self.assertEqual(self._rows(), {post_id: (2, 2, 1, 1)})
+        self.assertEqual(self._sent_at(post_id), first)
+
+    def test_with_nobody_reachable_each_new_post_gets_a_zero_row(self):
+        self._delete(PushSubscription)
+        first = self._post("First post", minute=0)
+        second = self._post("Second post", minute=1)
+        self._poll()
+        self.assertEqual(self.dispatched, [])
+        self.assertEqual(self._rows(), {first: (0, 0, 0, 0), second: (0, 0, 0, 0)})
+
+    def test_a_post_deleted_during_its_push_leaves_no_row(self):
+        post_id = self._post("Deleted soon")
+        self.results["Deleted soon"] = {"attempted": 2, "succeeded": 2}
+        self.on_dispatch = lambda title: self._delete(NewsPost, NewsPost.id == post_id)
+        self._poll()
+        self.assertEqual(len(self.dispatched), 1)
+        self.assertEqual(self._rows(), {})
+
+    def test_a_failed_dispatch_records_the_people_and_moves_on(self):
+        first = self._post("First post", minute=0)
+        second = self._post("Second post", minute=1)
+        self.results["Second post"] = {"attempted": 2, "succeeded": 2}
+
+        def fail_first(title):
+            if title == "First post":
+                raise RuntimeError("database is locked for reader-one@example.com")
+
+        self.on_dispatch = fail_first
+        with self.assertLogs(poller.logger, level="WARNING") as logs:
+            self._poll()
+        self.assertEqual(sorted(d[1] for d in self.dispatched), ["First post", "Second post"])
+        self.assertEqual(self._rows(), {first: (2, 0, 0, 0), second: (2, 2, 2, 0)})
+        self.assertIn(f"news post {first} could not be sent: RuntimeError", "\n".join(logs.output))
+        for line in logs.output:
+            self.assertNotIn("@", line)
+
+    def test_a_failed_write_does_not_stop_the_next_post(self):
+        first = self._post("First post", minute=0)
+        second = self._post("Second post", minute=1)
+        self.results = {"First post": {"attempted": 2, "succeeded": 2},
+                        "Second post": {"attempted": 2, "succeeded": 1}}
+        real_execute = SASession.execute
+        state = {"left": 1}
+
+        def execute(session, statement, *args, **kwargs):
+            table = getattr(statement, "table", None)
+            if state["left"] and getattr(table, "name", None) == NewsPushResult.__tablename__:
+                state["left"] -= 1
+                raise RuntimeError("database is locked by reader-one@example.com")
+            return real_execute(session, statement, *args, **kwargs)
+
+        with mock.patch.object(SASession, "execute", autospec=True, side_effect=execute), \
+             self.assertLogs(poller.logger, level="WARNING") as logs:
+            self._poll()
+        self.assertEqual(state["left"], 0)
+        rows = self._rows()
+        self.assertEqual(len(rows), 1)
+        failed_id = ({first, second} - set(rows)).pop()
+        self.assertIn(f"news post {failed_id}: RuntimeError", "\n".join(logs.output))
+        # Both posts were still announced and pushed.
+        self.assertEqual(sorted(d[1] for d in self.dispatched), ["First post", "Second post"])
+        db = self.Session()
+        try:
+            self.assertEqual(db.query(Notification).filter(Notification.category == "news").count(), 4)
+        finally:
+            db.close()
+        for line in logs.output:
+            self.assertNotIn("@", line)
+
+    def test_no_email_in_the_row_or_the_logs(self):
+        self._post("Maintenance tonight")
+        self.results["Maintenance tonight"] = {"attempted": 2, "succeeded": 2}
+        with self.assertLogs(poller.logger, level="DEBUG") as logs:
+            poller.logger.debug("marker")  # assertLogs needs at least one line
+            self._poll()
+        self.assertEqual(len(self._rows()), 1)
+        for value in self._row_values():
+            self.assertNotIn("@", value)
+        for line in logs.output:
+            self.assertNotIn("@", line)
 
 
 @unittest.skipUnless(HAVE_APP, "app import needs the container's dependencies")
