@@ -21,12 +21,14 @@ names the account by its plex.tv id (invitedId), never by a username, which
 can change hands.
 """
 import logging
+from datetime import datetime, timezone
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import httpx
 
 from app.database import SessionLocal
 from app.integrations import config as integration_config
+from app.utils import utc_iso
 
 logger = logging.getLogger(__name__)
 
@@ -108,13 +110,19 @@ class Entry(NamedTuple):
     invited_id: str     # the plex.tv account id the share is for
 
 
+def _ours(entry, server: PlexServer) -> bool:
+    """True for a share of our server: owned/accepted and owned/pending list
+    the owner's shares of every server they have."""
+    return isinstance(entry, dict) and str(entry.get("machineIdentifier") or "") == server.machine_id
+
+
 async def _entries(client: httpx.AsyncClient, server: PlexServer) -> List[Entry]:
     """Every share of our server, accepted then pending."""
     out = []
     for state in ("accepted", "pending"):
         data = await _get_json(client, f"{CLIENTS}/api/v2/shared_servers/owned/{state}", server)
         for entry in data if isinstance(data, list) else []:
-            if not isinstance(entry, dict) or str(entry.get("machineIdentifier") or "") != server.machine_id:
+            if not _ours(entry, server):
                 continue
             out.append(Entry(state, str(entry.get("invitedId") or "")))
     return out
@@ -150,13 +158,22 @@ async def find_share(plex_account_id: str) -> Optional[str]:
 NAME_MAX = 100
 
 
+def _plain(value) -> str:
+    """A name or username as text, or "" when it looks like an email (read
+    before it is cut to NAME_MAX, so no cut-off part of one is kept)."""
+    text = str(value or "")
+    return "" if "@" in text else text[:NAME_MAX]
+
+
 async def server_people() -> Dict[str, object]:
-    """Who the server is shared with, and its owner, for the names and
-    pictures on the admin's Insights page: {"owner": the owner's plex.tv id
+    """Who this server (not the owner's other servers) is shared with, and
+    its owner, for the names and pictures on the admin's Insights page: {"owner": the owner's plex.tv id
     or "", "names": {plex.tv id: name}, "usernames": {plex.tv id: username},
     "thumbs": {plex.tv id: picture address}}. From each accepted share's
     `invited` account and plex.tv's own account for the admin token. Only
-    ids, names, usernames (never one that looks like an email: the page tells
+    ids, names (the first of title, friendlyName and username that doesn't
+    look like an email, else "": the page then shows its own stand-in),
+    usernames (never one that looks like an email: the page tells
     two people with the same name apart by it) and picture addresses on
     plex.tv (avatar_url) are read out of either answer (never an email or a
     token). Raises PlexShareUnavailable."""
@@ -171,9 +188,9 @@ async def server_people() -> Dict[str, object]:
     def keep(account: dict) -> str:
         found = str(account.get("id") or "")
         if found:
-            names[found] = str(account.get("title") or account.get("username") or "")[:NAME_MAX]
-            username = str(account.get("username") or "")[:NAME_MAX]
-            if username and "@" not in username:
+            username = _plain(account.get("username"))
+            names[found] = _plain(account.get("title")) or _plain(account.get("friendlyName")) or username
+            if username:
                 usernames[found] = username
             thumb = avatar_url(account.get("thumb"))
             if thumb:
@@ -181,11 +198,128 @@ async def server_people() -> Dict[str, object]:
         return found
 
     for entry in accepted if isinstance(accepted, list) else []:
-        invited = entry.get("invited") if isinstance(entry, dict) else None
+        invited = entry.get("invited") if _ours(entry, server) else None
         if isinstance(invited, dict):
             keep(invited)
     owner_id = keep(owner) if isinstance(owner, dict) else ""
     return {"owner": owner_id, "names": names, "usernames": usernames, "thumbs": thumbs}
+
+
+# The fields a `libraries` item may name its section by. The shape of an item
+# in owned/accepted is not recorded anywhere, so any of these is read: an "id"
+# field may hold plex.tv's section id, a "key" field the server's own key, and
+# a librarySectionID-style field either (PMS uses that name for the key).
+_LIBRARY_ID_FIELDS = ("id", "sectionId", "sectionID", "section_id")
+_LIBRARY_KEY_FIELDS = ("key", "sectionKey", "librarySectionKey")
+_LIBRARY_EITHER_FIELDS = ("librarySectionID", "librarySectionId", "library_section_id")
+
+
+def _ref(value) -> Optional[str]:
+    """A section id or key as canonical decimal text ("014" and " 14" are
+    "14", as plex_player reads the configured section), or None for anything
+    that isn't one. At most 20 digits, as plex_player's _RATING_KEY: int()
+    refuses a digit string over 4300 long."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        value = value.strip()
+        if len(value) <= 20 and value.isascii() and value.isdigit():
+            return str(int(value))
+    return None
+
+
+def _library_refs(item) -> Optional[Tuple[set, set]]:
+    """(ids, keys) a `libraries` item could mean, or None when it names no
+    section in a way this module knows. A bare number could be either."""
+    found = _ref(item)
+    if found is not None:
+        return {found}, {found}
+    if not isinstance(item, dict):
+        return None
+    ids = {r for r in (_ref(item.get(f)) for f in _LIBRARY_ID_FIELDS + _LIBRARY_EITHER_FIELDS) if r}
+    keys = {r for r in (_ref(item.get(f)) for f in _LIBRARY_KEY_FIELDS + _LIBRARY_EITHER_FIELDS) if r}
+    return (ids, keys) if ids or keys else None
+
+
+def _all_libraries(value) -> bool:
+    return value is True or value == 1 or (isinstance(value, str) and value.strip().lower() in ("1", "true"))
+
+
+def _share_reach(entry: dict, section_id: str, section_key: str) -> str:
+    """"ok" when the share reaches the section, "missing" when it surely
+    doesn't, else "unknown": a list that can't be read, has an item this
+    module doesn't know, or holds fewer items than numLibraries says (so a
+    misread shape never shows anyone as missing)."""
+    if _all_libraries(entry.get("allLibraries")):
+        return "ok"
+    libraries = entry.get("libraries")
+    if not isinstance(libraries, list):
+        return "unknown"
+    readable = True
+    for item in libraries:
+        refs = _library_refs(item)
+        if refs is None:
+            readable = False
+        elif section_id in refs[0] or section_key in refs[1]:
+            return "ok"
+    counted = entry.get("numLibraries")
+    if isinstance(counted, bool) or not isinstance(counted, int):
+        counted = None
+    if not readable or (counted is None and not libraries) or (counted is not None and counted > len(libraries)):
+        return "unknown"
+    return "missing"
+
+
+def _safe_person(account: dict, plex_id: str) -> Dict[str, str]:
+    """{id, name, username} with server_people's rule: never a username (nor
+    a name) that looks like an email."""
+    username = _plain(account.get("username"))
+    name = _plain(account.get("title"))
+    return {"id": plex_id, "name": name or username, "username": username}
+
+
+async def audiobook_share_gaps(section_key: str) -> Dict[str, object]:
+    """Which accepted shares of this server leave out the audiobook library
+    (the server's own section key). {"state": "ok", "total": shares of this
+    server, "missing": [{id, name, username}], "unknown": shares that could
+    not be read, "checked_at"}; {"state": "no_library"} when the server has
+    no such section. Only ids, names and usernames (never an email) are read
+    out of plex.tv's answers. Raises PlexShareUnavailable."""
+    key = _ref(section_key)
+    server = await _server()
+    async with _client() as client:
+        # Read here, not through _sections (which takes an unreadable answer
+        # as no sections): only a list Plex really sent can say the section
+        # is gone, and an answer the admin endpoint caches must not guess.
+        data = await _get_json(client, f"{PLEX_TV}/api/v2/servers/{server.machine_id}", server)
+        listed = data.get("librarySections") if isinstance(data, dict) else None
+        if not isinstance(listed, list):
+            raise PlexShareUnavailable("Plex sent something unreadable")
+        wanted = next((s for s in listed if isinstance(s, dict) and s.get("id") is not None
+                       and key is not None and _ref(s.get("key")) == key), None)
+        if wanted is None:
+            return {"state": "no_library"}
+        accepted = await _get_json(client, f"{CLIENTS}/api/v2/shared_servers/owned/accepted", server)
+    if not isinstance(accepted, list):
+        raise PlexShareUnavailable("Plex sent something unreadable")
+    section_id = _ref(wanted["id"]) or ""
+    total = unknown = 0
+    missing: List[Dict[str, str]] = []
+    for entry in accepted:
+        if not _ours(entry, server):
+            continue
+        total += 1
+        invited = entry.get("invited") if isinstance(entry.get("invited"), dict) else {}
+        plex_id = _ref(invited.get("id")) or _ref(entry.get("invitedId"))
+        reach = _share_reach(entry, section_id, key)
+        if reach == "missing" and plex_id:
+            missing.append(_safe_person(invited, plex_id))
+        elif reach != "ok":
+            unknown += 1     # unreadable, or missing but for no account this module can name
+    return {"state": "ok", "total": total, "missing": missing, "unknown": unknown,
+            "checked_at": utc_iso(datetime.now(timezone.utc))}
 
 
 # Some plex.tv pictures are full-size uploads (2 MB seen); the browser keeps each a day.

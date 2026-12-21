@@ -36,19 +36,20 @@ class FakePlex:
     (reply="json"), or with a body that isn't JSON."""
 
     def __init__(self, accepted=(), pending=(), post_status=201, confirm=True, post_error=None, listing_status=200,
-                 invited_id=5551, lands_in="pending", reply="json"):
+                 invited_id=5551, lands_in="pending", reply="json", sections=None):
         self.accepted, self.pending = list(accepted), list(pending)
         self.post_status, self.confirm, self.post_error = post_status, confirm, post_error
         self.invited_id = invited_id   # the account Plex gives the share to
         self.lands_in, self.reply = lands_in, reply
         self.listing_status = listing_status
+        self.sections = SECTIONS if sections is None else sections   # the servers answer
         self.calls, self.posted = [], []
 
     def handler(self, request):
         url = str(request.url)
         self.calls.append((request.method, url, request.headers.get("x-plex-token")))
         if request.method == "GET" and url == f"https://plex.tv/api/v2/servers/{MID}":
-            return httpx.Response(200, json=SECTIONS)
+            return httpx.Response(200, json=self.sections)
         if request.method == "GET" and url == "https://clients.plex.tv/api/v2/shared_servers/owned/accepted":
             return httpx.Response(self.listing_status, json=self.accepted)
         if request.method == "GET" and url == "https://clients.plex.tv/api/v2/shared_servers/owned/pending":
@@ -294,6 +295,206 @@ class ServerContext(unittest.TestCase):
         self.assertEqual(server.machine_id, MID)
         self.assertEqual(server.headers["X-Plex-Token"], ADMIN_TOKEN)
         self.assertIn("X-Plex-Client-Identifier", server.headers)
+
+
+
+EMAIL = "listener-sentinel@example.com"
+INVITE_TOKEN = "INVITE-TOKEN-SENTINEL-88"
+
+
+def shared(plex_id, title, username, all_libraries=False, libraries=None, mid=MID, **extra):
+    """One owned/accepted entry, with the email and tokens Plex sends that
+    must never come out."""
+    entry = {"id": 7000 + plex_id, "machineIdentifier": mid, "invitedId": plex_id, "invitedEmail": EMAIL,
+             "inviteToken": INVITE_TOKEN, "accessToken": INVITE_TOKEN, "allLibraries": all_libraries,
+             "invited": {"id": plex_id, "title": title, "username": username, "email": EMAIL,
+                         "thumb": "https://plex.tv/users/abc/avatar"}}
+    if libraries is not None:
+        entry["libraries"] = libraries
+        entry["numLibraries"] = len(libraries)
+    entry.update(extra)
+    return entry
+
+
+@unittest.skipUnless(HAVE_APP, "needs the app's dependencies")
+class ServerPeople(unittest.TestCase):
+    use = ShareClient.use
+
+    def people(self, *entries, owner=None):
+        plex = FakePlex(accepted=list(entries))
+        answer = owner or {"id": 99, "title": "Owner", "username": "owner"}
+        handler = plex.handler
+        plex.handler = lambda request: (httpx.Response(200, json=answer)
+                                        if str(request.url) == "https://plex.tv/api/v2/user" else handler(request))
+        self.use(plex)
+        return asyncio.run(plex_share.server_people())
+
+    def test_no_name_or_username_that_looks_like_an_email(self):
+        friendly = shared(3, "robin@example.com", "robin@example.com")
+        friendly["invited"]["friendlyName"] = "Rob"
+        got = self.people(shared(1, "", "robin@example.com"),
+                          shared(2, "robin@example.com", "robin"),
+                          friendly,
+                          shared(4, "x" * 95 + " jsmith@example.com", "plain"),
+                          owner={"id": 99, "title": "o@example.com", "username": "o@example.com"})
+        self.assertEqual(got["names"], {"1": "", "2": "robin", "3": "Rob", "4": "plain", "99": ""})
+        self.assertEqual(got["usernames"], {"2": "robin", "4": "plain"})
+        self.assertNotIn("@", json.dumps(got))
+
+    def test_only_shares_of_this_server(self):
+        other = shared(5, "Elsewhere", "elsewhere", mid="machine-2")
+        unnamed = shared(6, "Nowhere", "nowhere")
+        unnamed.pop("machineIdentifier")
+        got = self.people(other, unnamed, shared(7, "Here", "here"))
+        self.assertEqual(got["names"], {"7": "Here", "99": "Owner"})
+        self.assertEqual(got["usernames"], {"7": "here", "99": "owner"})
+        self.assertEqual(set(got["thumbs"]), {"7"})
+
+
+@unittest.skipUnless(HAVE_APP, "needs the app's dependencies")
+class AudiobookShareGaps(unittest.TestCase):
+    """Section key "2" (plex.tv id 902) is the audiobook library in these fixtures."""
+    use = ShareClient.use
+
+    def gaps(self, *entries, key="2"):
+        self.use(FakePlex(accepted=list(entries)))
+        return asyncio.run(plex_share.audiobook_share_gaps(key))
+
+    def test_all_libraries_or_a_listed_section_is_ok(self):
+        got = self.gaps(shared(11, "All", "all", all_libraries=True),
+                        shared(12, "By id", "byid", libraries=[{"id": 902, "key": "2", "title": "Books"}]),
+                        shared(13, "By key", "bykey", libraries=[{"key": "2"}]),
+                        shared(14, "By id only", "idonly", libraries=[{"id": "902"}]),
+                        shared(15, "Bare", "bare", libraries=[902]),
+                        shared(16, "Section id field", "sid", libraries=[{"librarySectionID": 2}]))
+        self.assertEqual((got["state"], got["total"], got["missing"], got["unknown"]), ("ok", 6, [], 0))
+        self.assertTrue(got["checked_at"].endswith("Z"))
+
+    def test_a_share_without_the_section_is_missing_with_name_and_username(self):
+        got = self.gaps(shared(21, "Sam", "sam-reads", libraries=[{"id": 901, "key": "1", "title": "Movies"}]),
+                        shared(22, "Kim", "kim", libraries=[], numLibraries=None))
+        self.assertEqual(got["missing"], [{"id": "21", "name": "Sam", "username": "sam-reads"}])
+        self.assertEqual((got["total"], got["unknown"]), (2, 1))   # an empty list without a count is unknown
+
+    def test_the_live_shape_with_integer_ids_and_keys(self):
+        # As plex.tv sent it (probe 2026-12-20): {id, key, title, type}, numbers
+        # not strings; an allLibraries share lists every library too.
+        movies = {"id": 901, "key": 1, "title": "Movies", "type": "movie"}
+        books = {"id": 902, "key": 2, "title": "Books", "type": "artist"}
+        got = self.gaps(shared(81, "Has", "has", libraries=[movies, books]),
+                        shared(82, "Lacks", "lacks", libraries=[movies]),
+                        shared(83, "All", "all", all_libraries=True, libraries=[movies, books]),
+                        shared(84, "Key only", "keyonly", libraries=[{"id": 555, "key": 2, "title": "B", "type": "x"}]))
+        self.assertEqual((got["total"], got["unknown"]), (4, 0))
+        self.assertEqual(got["missing"], [{"id": "82", "name": "Lacks", "username": "lacks"}])
+        self.assertNotIn(EMAIL, json.dumps(got))
+
+    def test_a_share_with_nothing_shared_is_missing(self):
+        got = self.gaps(shared(23, "Ann", "ann", libraries=[]))
+        self.assertEqual([m["id"] for m in got["missing"]], ["23"])
+
+    def test_a_shape_this_module_does_not_know_is_unknown_never_missing(self):
+        got = self.gaps(shared(31, "A", "a"),                                            # no libraries field
+                        shared(32, "B", "b", libraries="2"),                             # not a list
+                        shared(33, "C", "c", libraries=[{"name": "Movies"}]),            # no known field
+                        shared(34, "D", "d", libraries=[[901]]),                         # a nested list
+                        shared(35, "E", "e", libraries=[{"id": 901}, None]),             # one unreadable item
+                        shared(36, "F", "f", libraries=[{"id": 901}], numLibraries=3),   # fewer than counted
+                        shared(37, "G", "g", libraries=[True]))                          # a bool is no id
+        self.assertEqual((got["total"], got["missing"], got["unknown"]), (7, [], 7))
+
+    def test_a_match_wins_over_an_unreadable_item(self):
+        got = self.gaps(shared(38, "H", "h", libraries=[{"name": "?"}, {"key": "2"}]))
+        self.assertEqual((got["missing"], got["unknown"]), ([], 0))
+
+    def test_shares_of_another_server_are_left_out(self):
+        got = self.gaps(shared(41, "Elsewhere", "elsewhere", libraries=[], mid="machine-2"),
+                        shared(42, "Here", "here", all_libraries=True))
+        self.assertEqual((got["total"], got["missing"], got["unknown"]), (1, [], 0))
+
+    def test_a_key_not_on_the_server_is_no_library(self):
+        for key in ("99", "", "abc"):
+            with self.subTest(key=key):
+                self.assertEqual(self.gaps(shared(51, "X", "x", libraries=[]), key=key), {"state": "no_library"})
+                self.assertNotIn("https://clients.plex.tv/api/v2/shared_servers/owned/accepted",
+                                 [c[1] for c in self.plex.calls])
+
+    def test_no_email_or_token_ever_comes_out(self):
+        got = self.gaps(shared(61, "Named", EMAIL, libraries=[]),
+                        shared(62, EMAIL, "plainuser", libraries=[]),
+                        shared(63, "", EMAIL, libraries=[]))
+        self.assertEqual(got["missing"], [{"id": "61", "name": "Named", "username": ""},
+                                          {"id": "62", "name": "plainuser", "username": "plainuser"},
+                                          {"id": "63", "name": "", "username": ""}])
+        text = json.dumps(got)
+        for secret in (EMAIL, INVITE_TOKEN, ADMIN_TOKEN, "@", "avatar"):
+            self.assertNotIn(secret, text)
+
+    def test_a_missing_share_with_no_account_id_is_unknown(self):
+        entry = shared(71, "Nobody", "nobody", libraries=[])
+        entry.pop("invitedId")
+        entry["invited"].pop("id")
+        got = self.gaps(entry)
+        self.assertEqual((got["total"], got["missing"], got["unknown"]), (1, [], 1))
+
+    def test_a_leading_zero_or_padded_setting_means_the_same_section(self):
+        # The setting accepts "02" (and "014"); plex_player reads it as "2" too.
+        for key in ("02", " 2", "002"):
+            with self.subTest(key=key):
+                got = self.gaps(shared(91, "Has", "has", libraries=[{"key": 2}]),
+                                shared(92, "Lacks", "lacks", libraries=[{"key": 1}]), key=key)
+                self.assertEqual(got["state"], "ok")
+                self.assertEqual([m["id"] for m in got["missing"]], ["92"])
+
+    def test_a_bool_or_null_id_never_matches(self):
+        # True == 1 in Python: a bool must not pass for section id 1, nor None for anything.
+        self.use(FakePlex(accepted=[shared(93, "Bool", "bool", libraries=[{"id": True}, {"key": None, "id": 5}]),
+                                    shared(94, "Null", "null", libraries=[{"id": None, "key": 5}])],
+                          sections={"librarySections": [{"id": 1, "key": 1}, {"id": 5, "key": 5}]}))
+        got = asyncio.run(plex_share.audiobook_share_gaps("1"))
+        self.assertEqual([m["id"] for m in got["missing"]], ["94"])
+        self.assertEqual(got["unknown"], 1)   # 93's {"id": True} is an item this module can't read
+
+    def test_an_overlong_digit_string_is_no_section_and_no_account(self):
+        long = "9" * 4301
+        entry = shared(95, "Long", "long", libraries=[{"key": long}])   # an unreadable item
+        nameless = shared(96, "Nameless", "nameless", libraries=[{"key": "1"}])
+        nameless["invited"]["id"] = long
+        nameless["invitedId"] = long
+        got = self.gaps(entry, nameless)
+        self.assertEqual((got["total"], got["missing"], got["unknown"]), (2, [], 2))
+        self.assertEqual(self.gaps(shared(97, "X", "x", libraries=[]), key=long), {"state": "no_library"})
+
+    def test_an_accepted_answer_that_is_not_a_list_raises_unavailable(self):
+        for answer in ({"errors": [{"code": 1}]}, "nope", 5, True, {"MediaContainer": {"size": 0}}):
+            with self.subTest(answer=answer):
+                self.use(FakePlex())
+                self.plex.accepted = answer
+                with self.assertRaises(plex_share.PlexShareUnavailable) as ctx:
+                    asyncio.run(plex_share.audiobook_share_gaps("2"))
+                self.assertEqual(str(ctx.exception), "Plex sent something unreadable")
+
+    def test_a_servers_answer_without_a_section_list_raises_unavailable(self):
+        for answer in ({"errors": [{"code": 1}]}, {"librarySections": "x"}, {"librarySections": None},
+                       {"librarySections": {"2": {}}}, [{"id": 902, "key": 2}], "nope"):
+            with self.subTest(answer=answer):
+                self.use(FakePlex(accepted=[shared(98, "X", "x", libraries=[])], sections=answer))
+                with self.assertRaises(plex_share.PlexShareUnavailable):
+                    asyncio.run(plex_share.audiobook_share_gaps("2"))
+
+    def test_a_section_list_without_the_key_is_still_no_library(self):
+        for sections in ([], [{"id": 901, "key": 1}], [{"key": 2}], ["2", None]):
+            with self.subTest(sections=sections):
+                self.use(FakePlex(accepted=[shared(99, "X", "x", libraries=[])],
+                                  sections={"librarySections": sections}))
+                self.assertEqual(asyncio.run(plex_share.audiobook_share_gaps("2")), {"state": "no_library"})
+
+    def test_plex_trouble_raises_unavailable(self):
+        self.use(FakePlex(listing_status=500))
+        with self.assertRaises(plex_share.PlexShareUnavailable):
+            asyncio.run(plex_share.audiobook_share_gaps("2"))
+        for method, url, token in self.plex.calls:
+            self.assertEqual((method, token), ("GET", ADMIN_TOKEN))
 
 
 if __name__ == "__main__":

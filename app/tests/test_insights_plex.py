@@ -102,10 +102,10 @@ class ServerPeople(unittest.TestCase):
             calls.append((url, request.headers.get("x-plex-token")))
             if url == "https://clients.plex.tv/api/v2/shared_servers/owned/accepted":
                 return httpx.Response(status, json=[
-                    {"invitedId": 5, "invited": {"id": 5, "title": "Sam", "username": "sam", "email": "s@x.test",
+                    {"invitedId": 5, "machineIdentifier": "m1", "invited": {"id": 5, "title": "Sam", "username": "sam", "email": "s@x.test",
                                                  "thumb": "https://plex.tv/users/s5/avatar?c=1"}},
-                    {"invitedId": 6, "invited": {"id": 6, "username": "kim", "thumb": "https://elsewhere.test/k.png"}},
-                    {"invitedId": 7, "invited": "junk"}, "junk"])
+                    {"invitedId": 6, "machineIdentifier": "m1", "invited": {"id": 6, "username": "kim", "thumb": "https://elsewhere.test/k.png"}},
+                    {"invitedId": 7, "machineIdentifier": "m1", "invited": "junk"}, "junk"])
             if url == "https://plex.tv/api/v2/user":
                 return httpx.Response(200, json={"id": 99, "title": "Owner", "email": "o@x.test",
                                                  "username": "o@x.test", "authToken": "OWNER-SENTINEL"})
