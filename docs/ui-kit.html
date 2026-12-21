@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebServarr - UI kit</title>
+<meta name="description" content="WebServarr UI kit: tokens, states and patterns for building WebServarr screens.">
+<link rel="icon" href="../app/static/webservarr.svg">
+<!--
+  WebServarr UI kit: the visual sheet. The text companion agents read is
+  docs/ui-kit.md (token tables, recipes, contrast ratios, gaps).
+
+  It links the app's own stylesheets, so every "Existing" specimen is drawn by
+  the real CSS and cannot drift from the app:
+    ../app/static/css/app.css    the compiled Tailwind (tailwind.config.js)
+    ../app/static/css/theme.css  the theme engine's defaults and the ws-* components
+  app.css holds only the classes the app's own files use (Tailwind's content
+  globs do not include docs/), so the New specimens are drawn by the kit-only
+  block below, from the theme's custom properties only.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- The shipped display font, loaded the way app/pages.py font_links() does. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spline+Sans:wght@300;400;500;600;700&amp;display=optional">
+<!-- The icon font, declared as app/pages.py icon_font_head() declares it. -->
+<style>
+@font-face{font-family:'Material Symbols Outlined';font-style:normal;font-weight:400 700;font-display:block;src:url(../app/static/fonts/material-symbols-outlined.woff2) format('woff2')}
+.material-symbols-outlined{font-family:'Material Symbols Outlined';font-weight:normal;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;word-wrap:normal;direction:ltr;-webkit-font-feature-settings:'liga';-webkit-font-smoothing:antialiased}
+</style>
+<link rel="stylesheet" href="../app/static/css/app.css">
+<link rel="stylesheet" href="../app/static/css/theme.css">
+
+<!-- ======================================================================
+     KIT-ONLY STYLES. Not app code.
+     1. Sheet chrome (.kit-*): the page layout, tags and specimen frames.
+     2. PROPOSED tokens: values the theme engine does not have yet. Each is
+        listed in docs/ui-kit.md "Gaps". Named on the --color-* pattern.
+     3. NEW components (.kit-*): items with no implementation yet, drawn only
+        from theme custom properties and existing component values.
+     Every colour below is a theme var or an alpha step of one, except the
+     one PROPOSED literal (--color-chart-8).
+     ====================================================================== -->
+<style id="kit">
+/* ---- 2. PROPOSED tokens (not in the theme engine yet) ---- */
+:root {
+  /* Info: the engine has no info colour. Default proposed = the accent's own
+     value, so no new hue enters the palette. */
+  --color-status-info: var(--color-accent);
+  --ws-status-info: var(--color-status-info);
+  --ws-status-info-text: rgb(var(--color-text));
+  /* Chart series 1 to 8: existing engine colours, in an order that keeps
+     neighbours apart in hue. Only series 8 is a new value. */
+  --color-chart-1: var(--color-text);
+  --color-chart-2: var(--color-media-book);
+  --color-chart-3: var(--color-accent);
+  --color-chart-4: var(--color-gauge-net);
+  --color-chart-5: var(--color-gauge-ram);
+  --color-chart-6: var(--color-media-tv);
+  --color-chart-7: var(--color-media-movie);
+  --color-chart-8: 244 114 182; /* PROPOSED literal, #F472B6: the palette has no pink */
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  :root { --ws-status-info-text: color-mix(in srgb, rgb(var(--ws-status-info)) 40%, rgb(var(--color-text))); }
+}
+/* New: text selection, from existing tokens. */
+::selection { background: rgb(var(--color-primary) / .6); color: rgb(var(--color-text-secondary)); }
+
+/* ---- 1. Sheet chrome ---- */
+html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.kit-nav { position: sticky; top: 0; z-index: 30; border-bottom: 1px solid rgb(var(--color-text) / .1);
+  background: rgb(var(--color-background) / .85); -webkit-backdrop-filter: var(--ws-frost-blur); backdrop-filter: var(--ws-frost-blur); }
+.kit-nav-list { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px; max-width: 1200px; margin-inline: auto; scrollbar-width: none; }
+.kit-nav-list::-webkit-scrollbar { display: none; }
+.kit-nav-list a { text-decoration: none; }
+.kit-h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; color: rgb(var(--color-text)); text-wrap: balance; }
+.kit-h3 { font-size: 17px; font-weight: 700; line-height: 1.3; color: rgb(var(--color-text)); }
+.kit-lede { margin-top: 8px; max-width: 68ch; font-size: 15px; line-height: 1.5; color: rgb(var(--color-text) / .7); text-wrap: pretty; }
+.kit-section { margin-top: 64px; }
+.kit-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin-top: 24px; }
+.kit-spec { min-width: 0; border-radius: 16px; border: 1px solid rgb(var(--color-text) / .1); background: rgb(var(--color-text) / .04); padding: 20px; }
+.kit-spec--wide { grid-column: 1 / -1; }
+.kit-spec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 16px; }
+.kit-src { margin-top: 16px; font-size: 13px; line-height: 1.5; color: rgb(var(--color-text) / .7); overflow-wrap: anywhere; }
+.kit-src code { font-size: 12px; color: rgb(var(--color-text) / .85); }
+.kit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.kit-stack { display: flex; flex-direction: column; gap: 16px; }
+.kit-cap { font-size: 13px; color: rgb(var(--color-text) / .7); }
+/* Tags: words and a glyph, never colour alone. */
+.kit-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px 2px 8px; border-radius: 9999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.kit-tag .material-symbols-outlined { font-size: 16px; }
+.kit-tag--have { background: rgb(var(--color-text) / .07); color: rgb(var(--color-text) / .85); }
+.kit-tag--new { box-shadow: inset 0 0 0 1px rgb(var(--color-accent)); color: rgb(var(--color-text)); }
+.kit-tag--prop { box-shadow: inset 0 0 0 1px rgb(var(--color-text) / .45); color: rgb(var(--color-text)); border-radius: 6px; }
+/* Static state demos: the rule each state really uses, applied without the pointer. */
+.kit-focus { outline: 2px solid rgb(var(--ws-focus)); outline-offset: 2px; }
+.kit-hover-lift { transform: translateY(-1px); box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--ws-shade) 90%, transparent); }
+
+/* Swatches */
+.kit-swatches { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+.kit-sw { min-width: 0; }
+.kit-sw-chip { height: 56px; border-radius: 12px; box-shadow: inset 0 0 0 1px rgb(var(--color-text) / .12); display: flex; align-items: flex-end; padding: 6px 8px; font-size: 13px; font-weight: 600; }
+.kit-sw-name { margin-top: 8px; font-size: 15px; font-weight: 600; color: rgb(var(--color-text)); }
+.kit-sw-var { font-size: 12px; color: rgb(var(--color-text) / .7); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.kit-sw .kit-tag { margin-top: 6px; }
+
+/* Type, spacing, radii */
+.kit-type-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 16px; align-items: baseline; padding-block: 12px; border-top: 1px solid rgb(var(--color-text) / .08); }
+.kit-type-row:first-child { border-top: 0; }
+.kit-type-meta { font-size: 13px; color: rgb(var(--color-text) / .7); font-variant-numeric: tabular-nums; }
+.kit-space { display: flex; align-items: center; gap: 12px; font-size: 13px; color: rgb(var(--color-text) / .85); font-variant-numeric: tabular-nums; }
+.kit-space i { display: block; height: 12px; border-radius: 2px; background: rgb(var(--color-accent)); }
+.kit-radius { width: 72px; height: 56px; background: rgb(var(--color-text) / .07); box-shadow: inset 0 0 0 1px rgb(var(--color-text) / .2); }
+.kit-elev { height: 72px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; text-align: center; padding: 8px; }
+
+/* ---- 3. NEW components ---- */
+/* Button sizes and states not in WSUI.cls */
+.kit-btn-lg { padding: 14px 20px; font-size: 15px; font-weight: 700; }
+.kit-split { display: inline-flex; border-radius: 10px; }
+.kit-split > :first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.kit-split > :last-child { border-start-start-radius: 0; border-end-start-radius: 0; padding-inline: 8px; box-shadow: inset 1px 0 0 rgb(var(--color-text-secondary) / .35); }
+.kit-spin { animation: kit-spin 1s linear infinite; }
+@keyframes kit-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .kit-spin { animation: none; } }
+
+/* Fields */
+.kit-field { position: relative; display: flex; align-items: stretch; border-radius: 10px; background: rgb(var(--color-text) / .04); border: 1px solid rgb(var(--color-text) / .1); }
+.kit-field:has(input:focus) { border-color: transparent; box-shadow: 0 0 0 2px rgb(var(--ws-focus)); }
+.kit-field input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 10px 14px; font-size: 15px; color: rgb(var(--color-text)); }
+.kit-field input:focus { box-shadow: none; outline: none; }
+.kit-affix { display: flex; align-items: center; padding-inline: 12px; font-size: 15px; color: rgb(var(--color-text) / .7); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kit-affix--pre { border-inline-end: 1px solid rgb(var(--color-text) / .1); }
+.kit-affix--suf { border-inline-start: 1px solid rgb(var(--color-text) / .1); }
+.kit-reveal { display: inline-flex; align-items: center; justify-content: center; width: 44px; border-radius: 0 9px 9px 0; color: rgb(var(--color-text) / .7); }
+.kit-reveal:hover { color: rgb(var(--color-text)); background: rgb(var(--color-text) / .06); }
+.kit-reveal:focus-visible { outline-offset: -2px; }
+.kit-locked { background: transparent; border-style: dashed; }
+.kit-locked input { color: rgb(var(--color-text) / .85); }
+.kit-chipbox { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; min-height: 46px; }
+.kit-chipbox input { padding: 4px 8px; min-width: 8rem; }
+.kit-chip-x { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px 0 12px; border-radius: 9999px; font-size: 13px; font-weight: 600; background: rgb(var(--color-text) / .07); color: rgb(var(--color-text)); }
+.kit-chip-x button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 9999px; color: rgb(var(--color-text) / .7); }
+.kit-chip-x button:hover { background: rgb(var(--color-text) / .1); color: rgb(var(--color-text)); }
+.kit-chip-x button .material-symbols-outlined { font-size: 16px; }
+.kit-chip-x--on { background: rgb(var(--color-primary)); color: rgb(var(--color-text-secondary)); }
+.kit-chip-x--on button { color: rgb(var(--color-text-secondary) / .85); }
+.kit-chip-x--on button:hover { background: rgb(var(--color-text-secondary) / .15); color: rgb(var(--color-text-secondary)); }
+.kit-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px; border-radius: 12px; border: 2px dashed rgb(var(--color-text) / .25); text-align: center; color: rgb(var(--color-text) / .85); font-size: 15px; }
+.kit-drop:has(input:focus-visible) { outline: 2px solid rgb(var(--ws-focus)); outline-offset: 2px; }
+.kit-drop--over { border-color: rgb(var(--color-primary)); background: rgb(var(--color-primary) / .15); color: rgb(var(--color-text)); }
+.kit-drop .material-symbols-outlined { font-size: 32px; color: rgb(var(--color-accent)); }
+.kit-drop label { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; color: rgb(var(--color-text)); }
+.kit-summary { border-radius: 12px; padding: 16px; background: rgb(var(--ws-status-err) / .1); box-shadow: inset 0 0 0 1px rgb(var(--ws-status-err) / .45); }
+.kit-summary h4 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--ws-status-err-text); }
+.kit-summary ul { margin-top: 8px; padding-inline-start: 32px; list-style: disc; font-size: 15px; line-height: 1.6; }
+.kit-summary a { color: rgb(var(--color-text)); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Data display */
+.kit-dotpill { display: inline-flex; align-items: center; gap: 6px; border-radius: 9999px; padding: 2px 10px 2px 8px; font-size: 13px; font-weight: 600; background: rgb(var(--kit-tone, var(--color-text)) / .1); color: rgb(var(--color-text)); }
+.kit-dotpill::before { content: ""; width: 8px; height: 8px; border-radius: 9999px; background: rgb(var(--kit-tone, var(--color-text))); flex: none; }
+.kit-dotpill[data-tone="ok"]   { --kit-tone: var(--ws-status-ok); }
+.kit-dotpill[data-tone="warn"] { --kit-tone: var(--ws-status-warn); color: var(--ws-status-warn-text); }
+.kit-dotpill[data-tone="err"]  { --kit-tone: var(--ws-status-err); color: var(--ws-status-err-text); }
+.kit-dotpill[data-tone="info"] { --kit-tone: var(--ws-status-info); color: var(--ws-status-info-text); }
+.kit-dotpill[data-tone="off"]  { --kit-tone: var(--color-text); color: rgb(var(--color-text) / .8); }
+.kit-dotpill[data-tone="off"]::before { background: transparent; box-shadow: inset 0 0 0 2px rgb(var(--color-text) / .45); }
+.kit-solid { display: inline-flex; align-items: center; gap: 6px; border-radius: 9999px; padding: 2px 10px 2px 8px; font-size: 13px; font-weight: 700; color: rgb(var(--color-background)); }
+.kit-solid .material-symbols-outlined { font-size: 16px; }
+.kit-solid--ok { background: rgb(var(--ws-status-ok)); }
+.kit-solid--warn { background: rgb(var(--ws-status-warn)); }
+.kit-solid--err { background: rgb(var(--ws-status-err)); }
+.kit-timer { display: inline-flex; align-items: center; gap: 6px; border-radius: 9999px; padding: 2px 10px 2px 6px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; background: rgb(var(--color-text) / .07); color: rgb(var(--color-text) / .85); }
+.kit-timer .material-symbols-outlined { font-size: 16px; }
+.kit-timer[data-tone="warn"] { background: rgb(var(--ws-status-warn) / .1); color: var(--ws-status-warn-text); box-shadow: inset 0 0 0 1px rgb(var(--ws-status-warn) / .3); }
+.kit-timer[data-tone="err"]  { background: rgb(var(--ws-status-err) / .1); color: var(--ws-status-err-text); box-shadow: inset 0 0 0 1px rgb(var(--ws-status-err) / .3); }
+.kit-avatars { display: flex; }
+.kit-av { position: relative; width: 36px; height: 36px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: rgb(var(--color-text)); box-shadow: 0 0 0 2px rgb(var(--color-background)); }
+.kit-av + .kit-av { margin-inline-start: -8px; }
+.kit-av--0 { background: rgb(var(--color-media-movie) / .3); }
+.kit-av--1 { background: rgb(var(--color-media-tv) / .26); }
+.kit-av--2 { background: rgb(var(--color-media-book) / .28); }
+.kit-av--3 { background: rgb(var(--color-accent) / .55); }
+.kit-av--more { background: rgb(var(--color-text) / .1); font-variant-numeric: tabular-nums; }
+.kit-av[data-presence="on"] { box-shadow: 0 0 0 2px rgb(var(--color-background)), 0 0 0 4px rgb(var(--ws-status-ok)); z-index: 1; }
+
+/* Data grid */
+.kit-gridbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kit-view { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kit-modified { display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; font-weight: 700; background: rgb(var(--color-text) / .1); color: rgb(var(--color-text)); }
+.kit-search { position: relative; flex: 1 1 14rem; min-width: 12rem; max-width: 22rem; }
+.kit-search .material-symbols-outlined { position: absolute; inset-inline-start: 10px; top: 50%; transform: translateY(-50%); font-size: 20px; color: rgb(var(--color-text) / .7); pointer-events: none; }
+.kit-search input { width: 100%; height: 40px; padding: 0 12px 0 38px; border-radius: 10px; font-size: 15px; color: rgb(var(--color-text)); background: rgb(var(--color-text) / .04); border: 1px solid rgb(var(--color-text) / .1); }
+.kit-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 8px 8px 16px; border-radius: 12px; background: rgb(var(--color-primary) / .3); font-size: 15px; font-weight: 600; color: rgb(var(--color-text)); font-variant-numeric: tabular-nums; }
+.kit-scroll { position: relative; overflow-x: auto; border-radius: 12px; border: 1px solid rgb(var(--color-text) / .1); }
+.kit-table { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; color: rgb(var(--color-text)); }
+.kit-table th, .kit-table td { padding: 6px 12px; height: 36px; text-align: start; white-space: nowrap; border-bottom: 1px solid rgb(var(--color-text) / .08); background: rgb(var(--color-background)); }
+.kit-table thead th { font-size: 13px; font-weight: 600; color: rgb(var(--color-text) / .7); background: linear-gradient(rgb(var(--color-text) / .05), rgb(var(--color-text) / .05)), rgb(var(--color-background)); }
+.kit-table thead tr.kit-group th { font-size: 12px; font-weight: 700; color: rgb(var(--color-text) / .85); border-bottom-color: rgb(var(--color-text) / .12); height: 28px; }
+.kit-table thead tr.kit-group th + th { border-inline-start: 1px solid rgb(var(--color-text) / .12); }
+.kit-table .kit-num { text-align: end; }
+.kit-table tbody tr:hover td { background: linear-gradient(rgb(var(--color-text) / .04), rgb(var(--color-text) / .04)), rgb(var(--color-background)); }
+.kit-table tbody tr[aria-selected="true"] td { background: linear-gradient(rgb(var(--color-primary) / .2), rgb(var(--color-primary) / .2)), rgb(var(--color-background)); }
+.kit-table .kit-pin { position: sticky; inset-inline-start: 0; z-index: 1; box-shadow: inset -1px 0 0 rgb(var(--color-text) / .12); }
+.kit-table .kit-pin2 { position: sticky; inset-inline-start: 44px; z-index: 1; box-shadow: inset -1px 0 0 rgb(var(--color-text) / .12); }
+.kit-table .kit-check { width: 44px; }
+.kit-table tfoot td { font-weight: 700; border-bottom: 0; background: linear-gradient(rgb(var(--color-text) / .05), rgb(var(--color-text) / .05)), rgb(var(--color-background)); }
+.kit-thbtn { display: inline-flex; align-items: center; gap: 2px; border-radius: 6px; padding: 2px 4px; margin-inline: -4px; color: inherit; font: inherit; }
+.kit-thbtn:hover { color: rgb(var(--color-text)); background: rgb(var(--color-text) / .06); }
+.kit-thbtn .material-symbols-outlined { font-size: 16px; }
+.kit-edit { width: 7rem; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 14px; color: rgb(var(--color-text)); background: rgb(var(--color-background)); border: 1px solid rgb(var(--ws-focus)); box-shadow: 0 0 0 1px rgb(var(--ws-focus)); }
+.kit-editable { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 2px 6px; margin-inline: -6px; color: inherit; font: inherit; }
+.kit-editable:hover { background: rgb(var(--color-text) / .06); }
+.kit-editable .material-symbols-outlined { font-size: 14px; color: rgb(var(--color-text) / .7); }
+.kit-pop { position: relative; width: min(100%, 288px); border-radius: 12px; border: 1px solid; padding: 8px; font-size: 14px; color: rgb(var(--color-text)); }
+.kit-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 8px; text-align: start; color: rgb(var(--color-text)); }
+.kit-menu-item:hover { background: rgb(var(--color-primary) / .2); }
+.kit-menu-item .material-symbols-outlined { font-size: 18px; color: rgb(var(--color-accent)); }
+.kit-menu-sep { height: 1px; margin: 4px 0; background: rgb(var(--color-text) / .1); }
+.kit-pop-tabs { display: flex; padding: 2px; border-radius: 9999px; background: rgb(var(--color-text) / .06); margin-bottom: 8px; }
+.kit-pop-tabs button { flex: 1; height: 32px; border-radius: 9999px; font-size: 13px; font-weight: 600; color: rgb(var(--color-text) / .8); }
+.kit-pop-tabs button[aria-selected="true"] { background: rgb(var(--color-primary)); color: rgb(var(--color-text-secondary)); }
+.kit-pop-list { max-height: 168px; overflow-y: auto; margin-top: 8px; }
+.kit-pop-list label { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.kit-pop-list label:hover { background: rgb(var(--color-text) / .06); }
+.kit-pop-list .kit-count { margin-inline-start: auto; color: rgb(var(--color-text) / .7); }
+.kit-pop-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgb(var(--color-text) / .1); }
+
+/* Board, notes, stepper */
+.kit-board { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.kit-col { border-radius: 12px; background: rgb(var(--color-text) / .04); padding: 12px; min-width: 0; }
+.kit-col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 15px; font-weight: 700; }
+.kit-wip { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: rgb(var(--color-text) / .7); }
+.kit-wip[data-full] { color: var(--ws-status-warn-text); }
+.kit-col--full { box-shadow: inset 0 0 0 1px rgb(var(--ws-status-warn) / .45); }
+.kit-card { position: relative; display: block; width: 100%; text-align: start; border-radius: 10px; background: rgb(var(--color-text) / .07); padding: 10px 12px; margin-top: 8px; }
+.kit-card-title { font-size: 15px; font-weight: 600; color: rgb(var(--color-text)); }
+.kit-card-meta { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: rgb(var(--color-text) / .7); font-variant-numeric: tabular-nums; }
+.kit-card--drag { transform: rotate(-1.5deg); background: rgb(var(--color-text) / .1); box-shadow: var(--ws-frost-shadow), 0 0 0 2px rgb(var(--color-primary)); cursor: grabbing; }
+.kit-card--ghost { background: transparent; box-shadow: inset 0 0 0 2px rgb(var(--color-text) / .2); border-radius: 10px; height: 64px; margin-top: 8px; }
+.kit-note { border-radius: 12px; padding: 12px; background: rgb(var(--color-text) / .04); box-shadow: inset 0 0 0 1px rgb(var(--color-text) / .25); background-image: repeating-linear-gradient(135deg, rgb(var(--color-text) / .03) 0 6px, transparent 6px 12px); }
+.kit-note-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 13px; }
+.kit-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); counter-reset: none; }
+.kit-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 13px; font-weight: 600; color: rgb(var(--color-text) / .7); }
+.kit-step::before { content: ""; position: absolute; top: 15px; inset-inline: calc(-50% + 20px) calc(50% + 20px); height: 2px; border-radius: 2px; background: rgb(var(--color-text) / .15); }
+.kit-step:first-child::before { display: none; }
+.kit-step[data-done]::before, .kit-step[aria-current]::before { background: rgb(var(--color-text)); }
+.kit-step-n { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9999px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 2px rgb(var(--color-text) / .45); color: rgb(var(--color-text) / .85); }
+.kit-step-n .material-symbols-outlined { font-size: 18px; }
+.kit-step[data-done] .kit-step-n { background: rgb(var(--color-text)); color: rgb(var(--color-background)); box-shadow: none; }
+.kit-step[aria-current] { color: rgb(var(--color-text)); }
+.kit-step[aria-current] .kit-step-n { background: rgb(var(--color-primary)); color: rgb(var(--color-text-secondary)); box-shadow: 0 0 0 4px rgb(var(--color-primary) / .3); }
+@media (max-width: 479px) { .kit-step { font-size: 12px; } }
+
+/* Nav shell specimens: the real classes, unfixed so they sit in the sheet. */
+.kit-shell-frame { inline-size: max-content; max-inline-size: 100%; border-radius: 16px; border: 1px solid rgb(var(--color-text) / .1); overflow: hidden; background: rgb(var(--color-background)); }
+.kit-shell-frame #kitSidebar { height: 560px; }
+.kit-phone { width: min(100%, 390px); border-radius: 20px; border: 1px solid rgb(var(--color-text) / .15); overflow: hidden; background: rgb(var(--color-background)); }
+.kit-phone .ws-tabbar { position: relative; }
+.kit-phone-body { padding: 16px; height: 120px; font-size: 15px; color: rgb(var(--color-text) / .7); }
+
+/* Telemetry strip */
+.kit-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border-block: 1px solid rgb(var(--color-text) / .1); }
+.kit-metric { padding: 12px 16px 12px 17px; min-width: 0; box-shadow: -1px 0 0 rgb(var(--color-text) / .1); }
+.kit-metric dt { font-size: 13px; color: rgb(var(--color-text) / .7); }
+.kit-metric dd { margin-top: 2px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.kit-metric-v { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; color: rgb(var(--color-text)); }
+.kit-metric-d { display: inline-flex; align-items: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: rgb(var(--color-text) / .8); }
+.kit-metric-d .material-symbols-outlined { font-size: 16px; }
+.kit-meter { flex-basis: 100%; margin-top: 6px; height: 4px; border-radius: 9999px; background: rgb(var(--color-text) / .12); overflow: hidden; }
+.kit-metric-s { flex-basis: 100%; display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; color: rgb(var(--color-text)); }
+.kit-meter i { display: block; height: 100%; border-radius: inherit; background: rgb(var(--ws-gauge-cpu)); }
+.kit-meter[data-tone="warn"] i { background: rgb(var(--ws-status-warn)); }
+
+/* Alerts and log rows */
+.kit-banner { display: flex; align-items: flex-start; gap: 12px; border-radius: 12px; padding: 12px 16px; font-size: 15px; color: rgb(var(--color-text)); background: rgb(var(--kit-tone) / .1); box-shadow: inset 0 0 0 1px rgb(var(--kit-tone) / .35); }
+.kit-banner > .material-symbols-outlined { font-size: 20px; color: rgb(var(--kit-tone)); margin-top: 2px; }
+.kit-banner strong { color: var(--kit-tone-text); }
+.kit-banner[data-tone="info"] { --kit-tone: var(--ws-status-info); --kit-tone-text: var(--ws-status-info-text); }
+.kit-banner[data-tone="ok"]   { --kit-tone: var(--ws-status-ok); --kit-tone-text: var(--ws-status-ok-text); }
+.kit-banner[data-tone="warn"] { --kit-tone: var(--ws-status-warn); --kit-tone-text: var(--ws-status-warn-text); }
+.kit-banner[data-tone="err"]  { --kit-tone: var(--ws-status-err); --kit-tone-text: var(--ws-status-err-text); }
+.kit-log { list-style: none; }
+.kit-log li { display: grid; grid-template-columns: 2px 32px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding-block: 10px; border-top: 1px solid rgb(var(--color-text) / .08); font-size: 15px; }
+.kit-log li:first-child { border-top: 0; }
+.kit-log .kit-tick { width: 2px; height: 32px; border-radius: 1px; background: transparent; }
+.kit-log li[data-type="down"] .kit-tick { background: rgb(var(--ws-status-err)); }
+.kit-log li[data-type="up"] .kit-tick { background: rgb(var(--ws-status-ok)); }
+.kit-log li[data-type="note"] .kit-tick { background: rgb(var(--color-accent)); }
+.kit-log .kit-av { width: 32px; height: 32px; box-shadow: none; }
+.kit-log-what { min-width: 0; color: rgb(var(--color-text)); }
+.kit-log-what b { font-weight: 700; }
+.kit-log-diff { display: block; margin-top: 2px; font-size: 13px; color: rgb(var(--color-text) / .7); }
+.kit-log time { font-size: 13px; color: rgb(var(--color-text) / .7); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kit-toast-demo { position: static; inset: auto; width: auto; max-width: 24rem; }
+.kit-dialog-demo { position: relative; border-radius: 16px; padding: 24px 16px; background: linear-gradient(rgb(var(--color-background) / .7), rgb(var(--color-background) / .7)), repeating-linear-gradient(90deg, rgb(var(--color-text) / .06) 0 24px, transparent 24px 48px); }
+
+.kit-contrast { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.kit-contrast th, .kit-contrast td { text-align: start; padding: 8px 12px; border-bottom: 1px solid rgb(var(--color-text) / .08); }
+.kit-contrast th { font-size: 13px; font-weight: 600; color: rgb(var(--color-text) / .7); }
+.kit-contrast .kit-num { text-align: end; }
+</style>
+</head>
+<body class="bg-background-dark text-frosted-blue min-h-screen">
+
+<nav class="kit-nav" aria-label="Sections">
+  <div class="kit-nav-list">
+    <a class="ws-filter" href="#foundations">Foundations</a>
+    <a class="ws-filter" href="#buttons">Buttons</a>
+    <a class="ws-filter" href="#forms">Forms</a>
+    <a class="ws-filter" href="#display">Data display</a>
+    <a class="ws-filter" href="#grid">Data grid</a>
+    <a class="ws-filter" href="#board">Board and nav</a>
+    <a class="ws-filter" href="#overlays">Telemetry and overlays</a>
+    <a class="ws-filter" href="#contrast">Contrast</a>
+  </div>
+</nav>
+
+<main class="p-4 lg:p-8">
+<div class="max-w-[1200px] w-full mx-auto min-w-0">
+
+  <header>
+    <h1 class="text-[24px] sm:text-[32px] font-extrabold leading-[1.1] tracking-[-0.02em] text-frosted-blue">WebServarr UI kit</h1>
+    <p class="kit-lede">Every token, state and pattern a WebServarr screen is built from, in the shipped default theme. Existing items are drawn by the app's own stylesheets; the rest are designs in the same style, waiting to be built.</p>
+    <ul class="kit-row mt-4" aria-label="Tag legend">
+      <li class="kit-row" style="gap:8px"><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span><span class="kit-cap">in the app today, with its source</span></li>
+      <li class="kit-row" style="gap:8px"><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span><span class="kit-cap">designed from existing tokens</span></li>
+      <li class="kit-row" style="gap:8px"><span class="kit-tag kit-tag--prop"><span class="material-symbols-outlined" aria-hidden="true">palette</span>Proposed token</span><span class="kit-cap">a value the theme engine lacks</span></li>
+    </ul>
+  </header>
+
+  <!-- ================================================================== -->
+  <section id="foundations" class="kit-section" aria-labelledby="foundationsTitle">
+    <h2 id="foundationsTitle" class="kit-h2">Foundations</h2>
+    <p class="kit-lede">Colours come from the theme engine: Settings &gt; Appearance writes each one as an RGB triplet (<code>--color-*</code>) and a hex (<code>--hex-*</code>), so pages use <code>rgb(var(--color-text) / .7)</code> or the Tailwind names in <code>tailwind.config.js</code>. Never a literal hex.</p>
+
+    <div class="kit-spec mt-6">
+      <div class="kit-spec-head"><h3 class="kit-h3">Surfaces and text</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+      <div class="kit-swatches">
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-background))"></div><p class="kit-sw-name">Background</p><p class="kit-sw-var">--color-background #000000<br>bg-background-dark</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-text) / .04)"></div><p class="kit-sw-name">Surface</p><p class="kit-sw-var">text at 4%<br>bg-frosted-blue/[0.04]</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-text) / .07)"></div><p class="kit-sw-name">Raised</p><p class="kit-sw-var">text at 7%<br>bg-frosted-blue/[0.07]</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip ws-frost border"></div><p class="kit-sw-name">Frost (overlay)</p><p class="kit-sw-var">.ws-frost<br>theme.css:1383</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:transparent;box-shadow:inset 0 0 0 1px rgb(var(--color-text) / .1)"></div><p class="kit-sw-name">Border</p><p class="kit-sw-var">text at 10%<br>border-frosted-blue/10</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-text));color:rgb(var(--color-background))">Aa</div><p class="kit-sw-name">Text</p><p class="kit-sw-var">--color-text #BEEEF4<br>text-frosted-blue</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-text) / .7);color:rgb(var(--color-background))">Aa</div><p class="kit-sw-name">Muted</p><p class="kit-sw-var">text at 70%<br>text-frosted-blue/70</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-text-secondary));color:rgb(var(--color-background))">Aa</div><p class="kit-sw-name">Bright</p><p class="kit-sw-var">--color-text-secondary #FFFFFF<br>text-bright</p></div>
+      </div>
+    </div>
+
+    <div class="kit-spec mt-4">
+      <div class="kit-spec-head"><h3 class="kit-h3">Brand and interaction</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+      <div class="kit-swatches">
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-primary));color:rgb(var(--color-text-secondary))">Save</div><p class="kit-sw-name">Primary</p><p class="kit-sw-var">--color-primary #125793<br>bg-primary, Baltic Blue</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-primary) / .9);color:rgb(var(--color-text-secondary))">Save</div><p class="kit-sw-name">Primary hover</p><p class="kit-sw-var">primary at 90%<br>hover:bg-primary/90</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-secondary))"></div><p class="kit-sw-name">Secondary</p><p class="kit-sw-var">--color-secondary #2C6DA1<br>Cornflower Ocean</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-accent))"></div><p class="kit-sw-name">Accent</p><p class="kit-sw-var">--color-accent #4684B0<br>text-steel-blue, Steel Blue</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-background));box-shadow:inset 0 0 0 2px rgb(var(--ws-focus))"></div><p class="kit-sw-name">Focus ring</p><p class="kit-sw-var">--ws-focus = text<br>2px, offset 2px</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-primary) / .6);color:rgb(var(--color-text-secondary))">selected</div><p class="kit-sw-name">Selection</p><p class="kit-sw-var">primary at 60%, bright text</p><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New</span></div>
+      </div>
+    </div>
+
+    <div class="kit-spec mt-4">
+      <div class="kit-spec-head"><h3 class="kit-h3">Status and media</h3><span class="kit-cap">Dots and fills use the colour; words use the <code>-text</code> mix (40% status into text)</span></div>
+      <div class="kit-swatches">
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--ws-status-ok));color:rgb(var(--color-background))">Online</div><p class="kit-sw-name">Success</p><p class="kit-sw-var">--color-status-ok #4ADE80</p><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--ws-status-warn));color:rgb(var(--color-background))">Slow</div><p class="kit-sw-name">Warning</p><p class="kit-sw-var">--color-status-warn #FBBF24</p><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--ws-status-err));color:rgb(var(--color-background))">Down</div><p class="kit-sw-name">Danger</p><p class="kit-sw-var">--color-status-err #F87171</p><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--ws-status-info));color:rgb(var(--color-background))">Note</div><p class="kit-sw-name">Info</p><p class="kit-sw-var">--color-status-info, default = accent #4684B0</p><span class="kit-tag kit-tag--prop"><span class="material-symbols-outlined" aria-hidden="true">palette</span>Proposed token</span></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-media-movie));color:rgb(var(--color-background))">Movie</div><p class="kit-sw-name">Movie</p><p class="kit-sw-var">--color-media-movie #E9D5FF</p><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-media-tv));color:rgb(var(--color-background))">TV</div><p class="kit-sw-name">TV</p><p class="kit-sw-var">--color-media-tv #67E8F9</p><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-media-book));color:rgb(var(--color-background))">Book</div><p class="kit-sw-name">Book</p><p class="kit-sw-var">--color-media-book #FCD34D</p><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-new-flag));color:rgb(var(--color-background))">New!</div><p class="kit-sw-name">New flag</p><p class="kit-sw-var">--color-new-flag #FFD60A</p><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+      </div>
+    </div>
+
+    <div class="kit-spec mt-4">
+      <div class="kit-spec-head"><h3 class="kit-h3">Chart series 1 to 8</h3><span class="kit-tag kit-tag--prop"><span class="material-symbols-outlined" aria-hidden="true">palette</span>Proposed tokens</span></div>
+      <div class="kit-swatches">
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-1))"></div><p class="kit-sw-name">Series 1</p><p class="kit-sw-var">--color-chart-1 = text #BEEEF4</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-2))"></div><p class="kit-sw-name">Series 2</p><p class="kit-sw-var">--color-chart-2 = media-book #FCD34D</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-3))"></div><p class="kit-sw-name">Series 3</p><p class="kit-sw-var">--color-chart-3 = accent #4684B0</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-4))"></div><p class="kit-sw-name">Series 4</p><p class="kit-sw-var">--color-chart-4 = gauge-net #F97316</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-5))"></div><p class="kit-sw-name">Series 5</p><p class="kit-sw-var">--color-chart-5 = gauge-ram #A855F7</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-6))"></div><p class="kit-sw-name">Series 6</p><p class="kit-sw-var">--color-chart-6 = media-tv #67E8F9</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-7))"></div><p class="kit-sw-name">Series 7</p><p class="kit-sw-var">--color-chart-7 = media-movie #E9D5FF</p></div>
+        <div class="kit-sw"><div class="kit-sw-chip" style="background:rgb(var(--color-chart-8))"></div><p class="kit-sw-name">Series 8</p><p class="kit-sw-var">--color-chart-8 #F472B6 (new value)</p></div>
+      </div>
+      <p class="kit-src">Seven series reuse engine colours (Insights already draws its first two this way: <code>.ins-site</code> and <code>.bg-media-book</code>, app/static/insights.html:31). Every series clears 4.9:1 on the page. A chart still labels each series in words or a legend.</p>
+    </div>
+
+    <div class="kit-grid">
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Type scale</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div>
+          <div class="kit-type-row"><span class="kit-type-meta">hero 44</span><span class="text-hero font-extrabold tracking-[-0.02em] leading-[1.1]">Now playing</span></div>
+          <div class="kit-type-row"><span class="kit-type-meta">h1 32</span><span class="text-h1 font-extrabold tracking-[-0.02em] leading-[1.1]">Requests</span></div>
+          <div class="kit-type-row"><span class="kit-type-meta">h2 24</span><span class="text-h2 font-bold tracking-tight">Coming this week</span></div>
+          <div class="kit-type-row"><span class="kit-type-meta">h3 20</span><span class="text-h3 font-bold">Report a problem</span></div>
+          <div class="kit-type-row"><span class="kit-type-meta">lead 17</span><span class="text-lead font-semibold">Your request is on its way</span></div>
+          <div class="kit-type-row"><span class="kit-type-meta">body 15</span><span class="text-body">Requests usually arrive within an hour, though not everything can be found.</span></div>
+          <div class="kit-type-row"><span class="kit-type-meta">label 13</span><span class="text-label font-semibold text-frosted-blue/70">Screenshot (optional)</span></div>
+          <div class="kit-type-row"><span class="kit-type-meta">nums</span><span class="text-h2 font-extrabold tabular-nums">1,284 h 07 m</span></div>
+        </div>
+        <p class="kit-src">Spline Sans, <code>--font-display</code> (theme.css:68, operator-set in Settings). Sizes: tailwind.config.js:57 (<code>text-label</code> to <code>text-hero</code>). Headings 700 to 800 at -0.02em; floor 12px.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Spacing and radii</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack" style="gap:8px">
+          <div class="kit-space"><i style="width:4px"></i>4 inside components</div>
+          <div class="kit-space"><i style="width:8px"></i>8</div>
+          <div class="kit-space"><i style="width:16px"></i>16</div>
+          <div class="kit-space"><i style="width:24px"></i>24</div>
+          <div class="kit-space"><i style="width:32px"></i>32</div>
+          <div class="kit-space"><i style="width:48px"></i>48 (section gap, mt-12)</div>
+          <div class="kit-space"><i style="width:64px"></i>64</div>
+        </div>
+        <div class="kit-row mt-6">
+          <div><div class="kit-radius rounded-card"></div><p class="kit-cap mt-1">card 16</p></div>
+          <div><div class="kit-radius rounded-inner"></div><p class="kit-cap mt-1">inner 12</p></div>
+          <div><div class="kit-radius rounded-btn"></div><p class="kit-cap mt-1">btn 10</p></div>
+          <div><div class="kit-radius rounded-full" style="width:96px;height:40px"></div><p class="kit-cap mt-1">chip full</p></div>
+        </div>
+        <p class="kit-src">8pt rhythm: design contract Part 5. Radii: tailwind.config.js:68. Drift found: nav links and the sign-in fields still use <code>rounded-lg</code> (8px).</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Elevation</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="kit-elev" style="box-shadow:inset 0 0 0 1px rgb(var(--color-text) / .1)">0: page, flat</div>
+          <div class="kit-elev bg-frosted-blue/[0.04]">1: surface, text 4%</div>
+          <div class="kit-elev bg-frosted-blue/[0.07] kit-hover-lift">2: hover lift, .ws-lift</div>
+          <div class="kit-elev ws-frost border">3: overlay, .ws-frost</div>
+        </div>
+        <p class="kit-src">Lift: theme.css:1434 (shadow from <code>--ws-shade</code>, theme.css:1805). Frost shadow: <code>--ws-frost-shadow</code>, theme.css:1344. Scrim under dialogs: <code>.ws-scrim</code>, theme.css:1810.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Icons</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-row" style="align-items:flex-end;gap:20px">
+          <span class="text-center"><span class="material-symbols-outlined text-base" aria-hidden="true">lock</span><span class="kit-cap block">16</span></span>
+          <span class="text-center"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span><span class="kit-cap block">18</span></span>
+          <span class="text-center"><span class="material-symbols-outlined text-xl" aria-hidden="true">search</span><span class="kit-cap block">20</span></span>
+          <span class="text-center"><span class="material-symbols-outlined" aria-hidden="true">notifications</span><span class="kit-cap block">24</span></span>
+          <span class="text-center"><span class="material-symbols-outlined fill-1" aria-hidden="true">home</span><span class="kit-cap block">24 filled</span></span>
+          <span class="text-center"><span class="material-symbols-outlined text-4xl text-steel-blue" aria-hidden="true">arrow_downward</span><span class="kit-cap block">36</span></span>
+        </div>
+        <p class="kit-src">Material Symbols Outlined, self-hosted and trimmed to 182 names (app/static/fonts/material-symbols-outlined.icons.txt). A name not on that list renders as letters: add it there and rebuild the font first. Decorative icons carry <code>aria-hidden="true"</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section id="buttons" class="kit-section" aria-labelledby="buttonsTitle">
+    <h2 id="buttonsTitle" class="kit-h2">Buttons and segmented controls</h2>
+    <p class="kit-lede">Buttons size to their label. One primary per view. The class strings live once, in <code>WSUI.cls</code> (app/static/js/ui.js:23).</p>
+
+    <div class="kit-grid">
+      <div class="kit-spec kit-spec--wide">
+        <div class="kit-spec-head"><h3 class="kit-h3">Variants</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-row">
+          <button type="button" class="ws-lift inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-bright text-sm font-semibold hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Save changes</button>
+          <button type="button" class="ws-lift inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-frosted-blue/[0.06] text-frosted-blue text-sm font-semibold hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Discard</button>
+          <button type="button" class="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus transition-colors">Replace</button>
+          <button type="button" class="ws-lift inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-frosted-blue/[0.06] text-frosted-blue text-sm font-semibold ring-1 ring-inset ring-[rgb(var(--ws-status-err))] hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus transition-colors"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>Delete ticket</button>
+          <button type="button" aria-label="Show more people" class="ws-lift inline-flex size-9 items-center justify-center rounded-btn text-frosted-blue hover:bg-frosted-blue/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+        </div>
+        <p class="kit-src">Primary <code>btnPrimary</code> ui.js:32. Ghost <code>btnGhost</code> ui.js:36. Quiet <code>btnQuiet</code> ui.js:40. Danger <code>btnDanger</code> ui.js:43: a ghost with a red ring, never a red fill (the word and the icon carry the meaning). Icon-only: app/static/insights.html:78, always with <code>aria-label</code>.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">States</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Default</span><button type="button" class="ws-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-bright text-sm font-semibold transition-colors">Send ticket</button></div>
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Hover</span><span class="kit-hover-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-bright text-sm font-semibold" style="background:rgb(var(--color-primary) / .9)" aria-hidden="true">Send ticket</span></div>
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Focused</span><span class="kit-focus inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-bright text-sm font-semibold" aria-hidden="true">Send ticket</span></div>
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Disabled</span><button type="button" disabled class="ws-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-bright text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed">Send ticket</button></div>
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Loading</span><button type="button" aria-disabled="true" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-bright text-sm font-semibold aria-disabled:opacity-50 aria-disabled:cursor-not-allowed min-w-[6.5rem] justify-center"><span class="material-symbols-outlined text-xl leading-5 kit-spin" aria-hidden="true">progress_activity</span>Saving…</button></div>
+        </div>
+        <p class="kit-src">Hover and focus shown statically with the rules they use (theme.css:1438, :139). Loading: the Settings save bar keeps focus with <code>aria-disabled</code> and says "Saving…" (settings/kit.js:694, :729); the spinner is index.html:44's <code>progress_activity</code>.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Sizes and split button</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>Large, split: New</span></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Small</span><button type="button" class="bg-primary hover:bg-primary/90 text-bright px-3 py-1.5 rounded-[10px] text-sm font-semibold transition-colors">Turn on</button><span class="kit-tag kit-tag--have">Existing, index.html:44</span></div>
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Medium</span><button type="button" class="ws-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-bright text-sm font-semibold hover:bg-primary/90 transition-colors">Request</button><span class="kit-tag kit-tag--have">Existing, default</span></div>
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Large</span><button type="button" class="ws-lift inline-flex items-center gap-2 rounded-[10px] bg-primary text-bright hover:bg-primary/90 transition-colors kit-btn-lg">Sign in</button></div>
+          <div class="kit-row"><span class="kit-cap" style="inline-size:72px">Split</span>
+            <span class="kit-split">
+              <button type="button" class="ws-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-bright text-sm font-semibold hover:bg-primary/90 transition-colors">Export CSV</button>
+              <button type="button" aria-label="More export formats" aria-haspopup="menu" aria-expanded="false" class="ws-lift inline-flex items-center rounded-[10px] bg-primary text-bright hover:bg-primary/90 transition-colors"><span class="material-symbols-outlined text-xl" aria-hidden="true">expand_more</span></button>
+            </span>
+          </div>
+        </div>
+        <p class="kit-src">Large follows the sign-in button (login.html:223: <code>py-3.5 font-bold</code>) at the btn radius. Split: two buttons, the arrow opens a <code>.ws-pop</code> menu.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Segmented control</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack">
+          <div id="kitPeriod" role="group" aria-label="Period" class="inline-flex flex-wrap gap-1 rounded-[12px] border border-frosted-blue/15 p-1 self-start">
+            <button type="button" aria-pressed="false" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">30 days</button>
+            <button type="button" aria-pressed="true" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">90 days</button>
+            <button type="button" aria-pressed="false" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">1 year</button>
+            <button type="button" aria-pressed="false" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">All time</button>
+          </div>
+          <fieldset class="ws-sp-range" style="padding:0;border:0">
+            <legend class="ws-sp-range-label" style="float:none;margin-bottom:6px">Uptime over</legend>
+            <div class="ws-sp-segs" style="display:inline-flex">
+              <label class="ws-sp-seg"><input class="ws-sp-seg-input" type="radio" name="kitRange" value="24h"><span>24 hours</span></label>
+              <label class="ws-sp-seg"><input class="ws-sp-seg-input" type="radio" name="kitRange" value="7d" checked><span>7 days</span></label>
+              <label class="ws-sp-seg"><input class="ws-sp-seg-input" type="radio" name="kitRange" value="30d"><span>30 days</span></label>
+            </div>
+          </fieldset>
+        </div>
+        <p class="kit-src">Toggle buttons (<code>aria-pressed</code>): Insights period, app/static/insights.html:128. Radio pills (one value, arrow keys move): status panel range, theme.css:746 <code>.ws-sp-segs</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section id="forms" class="kit-section" aria-labelledby="formsTitle">
+    <h2 id="formsTitle" class="kit-h2">Form fields and controls</h2>
+    <p class="kit-lede">Label above, field, help line, error line: <code>fieldShell</code> in app/static/js/settings/kit.js:152. Fields stop at <code>max-w-2xl</code>.</p>
+
+    <div class="kit-grid">
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Text input</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack">
+          <div>
+            <label for="kitName" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Site name</label>
+            <input id="kitName" type="text" value="WebServarr" aria-describedby="kitNameHelp" class="w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue placeholder:text-frosted-blue/70 focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent transition-colors disabled:opacity-50">
+            <p id="kitNameHelp" class="text-[13px] text-frosted-blue/60 mt-1.5">Shown in the sidebar and the browser tab.</p>
+          </div>
+          <div>
+            <label for="kitUrl" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Plex address</label>
+            <input id="kitUrl" type="url" value="plex.local" aria-invalid="true" aria-describedby="kitUrlErr" class="ws-invalid w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent transition-colors">
+            <p id="kitUrlErr" class="text-[13px] font-semibold text-frosted-blue mt-1.5 flex items-center gap-1.5"><span class="material-symbols-outlined text-base" aria-hidden="true">error</span>Start the address with http:// or https://</p>
+          </div>
+        </div>
+        <p class="kit-src">Input <code>cls.input</code> ui.js:24; label :27; help :28; error :29 (icon + words, in the text colour). Invalid border <code>.ws-invalid</code>, theme.css:1925.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Password with reveal</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+        <label for="kitPw" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Password</label>
+        <div class="kit-field">
+          <input id="kitPw" type="password" value="correct-horse" autocomplete="current-password">
+          <button type="button" class="kit-reveal" aria-label="Show password" aria-pressed="false" aria-controls="kitPw" onclick="var i=document.getElementById('kitPw');var on=i.type==='password';i.type=on?'text':'password';this.setAttribute('aria-pressed',on);this.setAttribute('aria-label',on?'Hide password':'Show password');this.firstElementChild.textContent=on?'visibility_off':'visibility';"><span class="material-symbols-outlined text-xl" aria-hidden="true">visibility</span></button>
+        </div>
+        <p class="kit-src">The sign-in password field (login.html:220) has no reveal. This adds a 44px toggle inside the field box; paste and autofill stay allowed.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Read-only and locked</h3></div>
+        <div class="kit-stack">
+          <div>
+            <p class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Plex token</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] bg-frosted-blue/[0.06] text-[13px] font-semibold text-frosted-blue"><span class="material-symbols-outlined text-base" aria-hidden="true">lock</span>Saved</span>
+              <button type="button" class="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06] transition-colors">Replace</button>
+              <button type="button" class="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06] transition-colors">Clear</button>
+            </div>
+            <p class="kit-cap mt-1"><span class="kit-tag kit-tag--have">Existing</span> secret field, settings/kit.js:527</p>
+          </div>
+          <div>
+            <label for="kitRo" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Sign-in address</label>
+            <div class="kit-field kit-locked">
+              <span class="kit-affix" aria-hidden="true"><span class="material-symbols-outlined text-base">lock</span></span>
+              <input id="kitRo" type="text" readonly value="https://example.com/login" aria-describedby="kitRoHelp">
+            </div>
+            <p id="kitRoHelp" class="text-[13px] text-frosted-blue/60 mt-1.5">Set by the server. Change it in the install's environment.</p>
+            <p class="kit-cap mt-1"><span class="kit-tag kit-tag--new">New</span> read-only text, still focusable and copyable</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Prefix and suffix</h3></div>
+        <div class="kit-stack">
+          <div>
+            <label for="kitPoll" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Check every</label>
+            <div class="flex items-center gap-2"><input id="kitPoll" type="number" value="60" class="w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent transition-colors tabular-nums"><span class="text-[13px] text-frosted-blue/60 shrink-0">seconds</span></div>
+            <p class="kit-cap mt-1"><span class="kit-tag kit-tag--have">Existing</span> suffix beside the field, settings/kit.js:165</p>
+          </div>
+          <div>
+            <label for="kitAddr" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Page address</label>
+            <div class="kit-field">
+              <span class="kit-affix kit-affix--pre">https://</span>
+              <input id="kitAddr" type="text" value="media.example.com">
+              <span class="kit-affix kit-affix--suf">/requests</span>
+            </div>
+            <p class="kit-cap mt-1"><span class="kit-tag kit-tag--new">New</span> affixes inside the field box</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Multi-select chips</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+        <label for="kitLibs" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Libraries members can request from</label>
+        <div class="kit-field kit-chipbox">
+          <span class="kit-chip-x">Movies<button type="button" aria-label="Remove Movies"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+          <span class="kit-chip-x">TV shows<button type="button" aria-label="Remove TV shows"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+          <span class="kit-chip-x">Audiobooks<button type="button" aria-label="Remove Audiobooks"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+          <input id="kitLibs" type="text" placeholder="Add a library" role="combobox" aria-expanded="false" aria-autocomplete="list" class="placeholder:text-frosted-blue/70">
+        </div>
+        <p class="kit-src">Chip look is <code>.ws-hx-chip</code> (theme.css:2738) with a 24px remove button. Backspace in the empty box removes the last chip.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Relative date selector</h3></div>
+        <span id="kitWhenLabel" class="sr-only">Show tickets from</span>
+        <button type="button" aria-haspopup="listbox" aria-expanded="true" aria-controls="kitWhenList" aria-labelledby="kitWhenLabel kitWhenValue" class="inline-flex h-10 min-w-0 items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="kitWhenValue" class="truncate">Last 30 days</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_less</span></button>
+        <ul id="kitWhenList" role="listbox" aria-label="Show tickets from" class="kit-pop ws-frost mt-2">
+          <li role="option" aria-selected="false" class="kit-menu-item">Today</li>
+          <li role="option" aria-selected="false" class="kit-menu-item">Last 7 days</li>
+          <li role="option" aria-selected="true" class="kit-menu-item font-semibold"><span class="material-symbols-outlined" aria-hidden="true">check</span>Last 30 days</li>
+          <li role="option" aria-selected="false" class="kit-menu-item">Last 90 days</li>
+          <li class="kit-menu-sep" role="presentation"></li>
+          <li role="option" aria-selected="false" class="kit-menu-item"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span>Pick dates…</li>
+        </ul>
+        <p class="kit-src"><span class="kit-tag kit-tag--have">Existing</span> trigger: Insights period button (insights.html:74). <span class="kit-tag kit-tag--new">New</span> the open list and "Pick dates…", on <code>.ws-frost</code>.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Checkboxes, radios, switch</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack">
+          <fieldset><legend class="block text-[13px] font-semibold text-frosted-blue/70 mb-2">Email me when</legend>
+            <label class="flex items-center gap-3 py-1 text-[15px]"><input type="checkbox" checked class="rounded size-5 bg-transparent">A request is ready to watch</label>
+            <label class="flex items-center gap-3 py-1 text-[15px]"><input type="checkbox" class="rounded size-5 bg-transparent">Someone comments on my ticket</label>
+            <label class="flex items-center gap-3 py-1 text-[15px] opacity-50"><input type="checkbox" disabled class="rounded size-5 bg-transparent">The server goes down (admins only)</label>
+          </fieldset>
+          <fieldset><legend class="block text-[13px] font-semibold text-frosted-blue/70 mb-2">Who can request</legend>
+            <label class="flex items-center gap-3 py-1 text-[15px]"><input type="radio" name="kitWho" checked class="size-5 bg-transparent">Everyone signed in</label>
+            <label class="flex items-center gap-3 py-1 text-[15px]"><input type="radio" name="kitWho" class="size-5 bg-transparent">Only people I approve</label>
+          </fieldset>
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0"><label id="kitSwLabel" for="kitSw" class="block text-[15px] font-semibold text-frosted-blue">Show the welcome tour</label><p class="text-[13px] text-frosted-blue/60 mt-0.5">New members see it on their first visit.</p></div>
+            <button id="kitSw" type="button" role="switch" aria-checked="true" aria-labelledby="kitSwLabel" class="ws-switch" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')!=='true')"></button>
+          </div>
+        </div>
+        <p class="kit-src">Checkbox and radio colours: theme.css:121 over the forms plugin. Switch <code>.ws-switch</code> theme.css:1898, row layout settings/kit.js:362.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Cascading select</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+        <div class="grid gap-4">
+          <div><label for="kitCat" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">What's wrong?</label>
+            <select id="kitCat" class="w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent pr-10"><option>Playback problem</option><option>Account problem</option></select></div>
+          <div><label for="kitSub" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Which part?</label>
+            <select id="kitSub" class="w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent pr-10"><option>Video</option><option>Audio</option><option>Subtitles</option></select></div>
+          <div><label for="kitSub2" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Device</label>
+            <select id="kitSub2" disabled aria-describedby="kitSub2Help" class="w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue disabled:opacity-50 pr-10"><option>Choose a part first</option></select>
+            <p id="kitSub2Help" class="text-[13px] text-frosted-blue/60 mt-1.5">Unlocks once you pick which part.</p></div>
+        </div>
+        <p class="kit-src">Each select is <code>cls.input + ' pr-10'</code> (settings/kit.js:388) with the themed chevron (theme.css:109). A child stays disabled, with a reason, until its parent has a value.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">File drop zone</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="kit-drop">
+            <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
+            <span>Drag a screenshot here, or <label for="kitFile">choose a file</label></span>
+            <span class="kit-cap">PNG, JPEG or WebP, up to 5 MB</span>
+            <input id="kitFile" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only">
+          </div>
+          <div class="kit-drop kit-drop--over" aria-hidden="true"><span class="material-symbols-outlined">download</span><span>Drop to attach</span></div>
+        </div>
+        <p class="kit-src">Wraps the existing ticket file input (tickets.html:142), which stays the keyboard and tap path. Second box: the drag-over state.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Form error summary</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+        <div class="kit-summary" role="alert" tabindex="-1">
+          <h4><span class="material-symbols-outlined text-xl" aria-hidden="true">error</span>2 settings need fixing before you can save</h4>
+          <ul>
+            <li><a href="#kitUrl">Plex address: start it with http:// or https://</a></li>
+            <li><a href="#kitPoll">Check every: use a number from 30 to 3600</a></li>
+          </ul>
+        </div>
+        <p class="kit-src">Settings today says "Some settings need fixing" (settings/kit.js:59) and marks each field. This box goes above the form, takes focus on submit, and links to each field.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section id="display" class="kit-section" aria-labelledby="displayTitle">
+    <h2 id="displayTitle" class="kit-h2">Data display</h2>
+    <p class="kit-lede">Healthy is quiet. Status colour appears only on deviation, and always with a word.</p>
+
+    <div class="kit-grid">
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Status pills</h3></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="kit-row" style="gap:6px">
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-steel-blue/20 text-frosted-blue/80">Open</span>
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-frosted-blue/15 text-frosted-blue">In progress</span>
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-primary/30 text-frosted-blue">Resolved</span>
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-steel-blue/10 text-frosted-blue/80">Closed</span>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--have">Existing</span> ticket status, tickets.js:47 (words carry the state, tones stay in the palette)</p>
+          <div class="kit-row" style="gap:6px">
+            <span class="kit-dotpill" data-tone="ok">Available</span>
+            <span class="kit-dotpill" data-tone="info">Processing</span>
+            <span class="kit-dotpill" data-tone="warn">Partly available</span>
+            <span class="kit-dotpill" data-tone="err">Failed</span>
+            <span class="kit-dotpill" data-tone="off">Not set up</span>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--new">New</span> semantic pill: dot + word, for request and service states</p>
+          <div class="kit-row" style="gap:6px">
+            <span class="kit-solid kit-solid--ok"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Online</span>
+            <span class="kit-solid kit-solid--warn"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Slow</span>
+            <span class="kit-solid kit-solid--err"><span class="material-symbols-outlined" aria-hidden="true">error</span>Down</span>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--new">New</span> solid badge, page-colour text on the status fill (for counts on admin surfaces)</p>
+        </div>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Priority and SLA timers</h3></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="kit-row" style="gap:6px">
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-frosted-blue/10 text-frosted-blue/80">Low priority</span>
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-frosted-blue/10 text-frosted-blue">Medium priority</span>
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-status-warn/10 text-status-warn-text">High priority</span>
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-status-err/10 text-status-err-text">Urgent</span>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--have">Existing</span> tickets.js:53. Only high and urgent take a status colour.</p>
+          <div class="kit-row" style="gap:6px">
+            <span class="kit-timer"><span class="material-symbols-outlined" aria-hidden="true">schedule</span>Reply within 1 d 20 h</span>
+            <span class="kit-timer" data-tone="warn"><span class="material-symbols-outlined" aria-hidden="true">schedule</span>Due in 3 h 12 m</span>
+            <span class="kit-timer" data-tone="err"><span class="material-symbols-outlined" aria-hidden="true">warning</span>Overdue by 2 h</span>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--new">New</span> SLA timer, tabular numbers, icon changes with the state</p>
+        </div>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Health indicators</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <ul class="kit-stack" style="gap:10px">
+          <li class="flex items-center gap-3 text-[15px]"><span class="ws-light ws-light-ok"></span><span class="font-semibold">Plex</span><span class="text-frosted-blue/70">Connected</span></li>
+          <li class="flex items-center gap-3 text-[15px]"><span class="ws-light ws-light-warn"></span><span class="font-semibold">Requests</span><span class="text-status-warn-text">Slow to answer</span></li>
+          <li class="flex items-center gap-3 text-[15px]"><span class="ws-light ws-light-error"></span><span class="font-semibold">Calendar</span><span class="text-status-err-text">Can't reach it</span></li>
+          <li class="flex items-center gap-3 text-[15px]"><span class="ws-light ws-light-off"></span><span class="font-semibold">Books</span><span class="text-frosted-blue/70">Not set up</span></li>
+          <li class="flex items-center gap-3 text-[15px]"><span class="ws-light ws-light-checking"></span><span class="font-semibold">Wiki</span><span class="text-frosted-blue/70">Checking…</span></li>
+        </ul>
+        <div class="mt-4 ws-pill flex items-center gap-2 px-3 py-1.5 rounded-full border self-start" data-state="ok" style="display:inline-flex"><span class="ws-status-dot" aria-hidden="true"></span><span class="ws-pill-label text-frosted-blue text-xs font-bold uppercase tracking-widest">All Systems Online</span></div>
+        <p class="kit-src"><code>.ws-light</code> theme.css:1911 (off is an empty ring, so it reads by shape). Header pill <code>.ws-pill</code> theme.css:567, partials/shell-header.html.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Avatars and presence</h3></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="kit-row"><div class="size-9 rounded-full bg-gradient-to-br from-baltic-blue to-cornflower-ocean border border-steel-blue/40" role="img" aria-label="Your account"></div><span class="kit-cap"><span class="kit-tag kit-tag--have">Existing</span> header avatar, shell-header.html</span></div>
+          <div class="kit-row">
+            <div class="kit-avatars" role="group" aria-label="Watching now: Alex, Priya, Sam and 2 more">
+              <span class="kit-av kit-av--0" data-presence="on" aria-hidden="true">A</span>
+              <span class="kit-av kit-av--1" data-presence="on" aria-hidden="true">P</span>
+              <span class="kit-av kit-av--2" aria-hidden="true">S</span>
+              <span class="kit-av kit-av--3" aria-hidden="true">M</span>
+              <span class="kit-av kit-av--more" aria-hidden="true">+2</span>
+            </div>
+            <span class="text-[13px] text-frosted-blue/70"><span class="font-semibold text-frosted-blue">2 watching now</span>, 5 this week</span>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--new">New</span> stack of the Insights letter circles (insights.html:35) with a green presence ring; the line beside it says who is online in words.</p>
+        </div>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Filter chips</h3></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="kit-row" style="gap:8px" role="group" aria-label="Show">
+            <button type="button" class="ws-filter" aria-pressed="true">All</button>
+            <button type="button" class="ws-filter" aria-pressed="false">Movies</button>
+            <button type="button" class="ws-filter" aria-pressed="false">TV shows</button>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--have">Existing</span> <code>.ws-filter</code> theme.css:165</p>
+          <div class="kit-row" style="gap:8px">
+            <span class="kit-chip-x kit-chip-x--on">Status: Open<button type="button" aria-label="Remove filter Status: Open"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+            <span class="kit-chip-x kit-chip-x--on">Waiting over 3 days<button type="button" aria-label="Remove filter Waiting over 3 days"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+            <button type="button" class="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06] transition-colors">Clear all</button>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--new">New</span> removable chip: the chosen <code>.ws-filter</code> look plus a remove button</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section id="grid" class="kit-section" aria-labelledby="gridTitle">
+    <h2 id="gridTitle" class="kit-h2">Data grid (Settings and admin only)</h2>
+    <p class="kit-lede">Dense, but the same product: the same type, chips, buttons and frost. Members never see this density.</p>
+    <div class="kit-spec mt-6">
+      <div class="kit-spec-head"><h3 class="kit-h3">All requests</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+
+      <div class="kit-gridbar">
+        <div class="kit-view">
+          <button type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex h-10 min-w-0 items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] font-semibold text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span class="truncate">Waiting on me</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
+          <span class="kit-modified">Modified</span>
+          <button type="button" class="ws-lift inline-flex items-center gap-2 px-3 py-1.5 rounded-[10px] bg-primary text-bright text-sm font-semibold hover:bg-primary/90">Save</button>
+          <button type="button" class="inline-flex items-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06]">Save as…</button>
+        </div>
+        <div class="kit-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><label for="kitQ" class="sr-only">Search requests</label><input id="kitQ" type="search" placeholder="Search requests" class="placeholder:text-frosted-blue/70"></div>
+        <div class="kit-row" style="gap:4px;margin-inline-start:auto">
+          <button type="button" class="inline-flex items-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06]"><span class="material-symbols-outlined text-xl" aria-hidden="true">view_list</span>Columns</button>
+          <button type="button" aria-pressed="true" class="inline-flex items-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue text-sm font-semibold bg-frosted-blue/[0.06]"><span class="material-symbols-outlined text-xl" aria-hidden="true">unfold_more</span>Compact</button>
+          <button type="button" class="inline-flex items-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06]"><span class="material-symbols-outlined text-xl" aria-hidden="true">download</span>Export</button>
+        </div>
+      </div>
+
+      <div class="kit-bulk mt-4" role="region" aria-label="Selected requests">
+        <span>2 selected</span>
+        <button type="button" class="ws-lift inline-flex items-center gap-2 px-3 py-1.5 rounded-[10px] bg-primary text-bright text-sm font-semibold hover:bg-primary/90"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">check</span>Approve</button>
+        <button type="button" class="ws-lift inline-flex items-center gap-2 px-3 py-1.5 rounded-[10px] bg-frosted-blue/[0.06] text-frosted-blue text-sm font-semibold ring-1 ring-inset ring-[rgb(var(--ws-status-err))] hover:bg-frosted-blue/10">Decline</button>
+        <button type="button" class="inline-flex items-center gap-2 px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06]" style="margin-inline-start:auto">Clear selection</button>
+      </div>
+
+      <div class="kit-scroll mt-3" tabindex="0" role="region" aria-label="Requests table, scrolls sideways">
+        <table class="kit-table">
+          <caption class="sr-only">Requests waiting on an admin</caption>
+          <thead>
+            <tr class="kit-group">
+              <th class="kit-pin kit-check" scope="col"><span class="sr-only">Select</span></th>
+              <th class="kit-pin2" colspan="2" scope="colgroup">Request</th>
+              <th colspan="2" scope="colgroup">Who</th>
+              <th colspan="3" scope="colgroup">Progress</th>
+            </tr>
+            <tr>
+              <th class="kit-pin kit-check" scope="col"><input type="checkbox" aria-label="Select all rows" class="rounded size-4 bg-transparent"></th>
+              <th class="kit-pin2" scope="col"><button type="button" class="kit-thbtn" aria-haspopup="menu">Title<span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button></th>
+              <th scope="col">Type</th>
+              <th scope="col">Requested by</th>
+              <th scope="col">Note</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="kit-num"><button type="button" class="kit-thbtn" aria-haspopup="dialog">Waiting<span class="material-symbols-outlined" aria-hidden="true">tune</span></button></th>
+              <th scope="col" class="kit-num">Size</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr aria-selected="true"><td class="kit-pin"><input type="checkbox" checked aria-label="Select Metropolis" class="rounded size-4 bg-transparent"></td><td class="kit-pin2 font-semibold">Metropolis (1927)</td><td><span class="text-media-movie">Movie</span></td><td>alex</td><td><button type="button" class="kit-editable">4K if possible<span class="material-symbols-outlined" aria-hidden="true">edit</span></button></td><td><span class="kit-dotpill" data-tone="info">Approved</span></td><td class="kit-num">2 d 4 h</td><td class="kit-num">14.2 GB</td></tr>
+            <tr aria-selected="true"><td class="kit-pin"><input type="checkbox" checked aria-label="Select The Twilight Zone" class="rounded size-4 bg-transparent"></td><td class="kit-pin2 font-semibold">The Twilight Zone (1959)</td><td><span class="text-media-tv">TV</span></td><td>priya</td><td><label for="kitEdit" class="sr-only">Note</label><input id="kitEdit" class="kit-edit" value="Season 1 only"></td><td><span class="kit-dotpill" data-tone="warn">Partly available</span></td><td class="kit-num">5 d 11 h</td><td class="kit-num">38.7 GB</td></tr>
+            <tr><td class="kit-pin"><input type="checkbox" aria-label="Select Pride and Prejudice" class="rounded size-4 bg-transparent"></td><td class="kit-pin2 font-semibold">Pride and Prejudice</td><td><span class="text-media-book">Book</span></td><td>sam</td><td><button type="button" class="kit-editable"><span class="text-frosted-blue/70">Add a note</span><span class="material-symbols-outlined" aria-hidden="true">edit</span></button></td><td><span class="kit-dotpill" data-tone="err">Not found</span></td><td class="kit-num">9 d 0 h</td><td class="kit-num">0.4 GB</td></tr>
+            <tr><td class="kit-pin"><input type="checkbox" aria-label="Select Sherlock Jr." class="rounded size-4 bg-transparent"></td><td class="kit-pin2 font-semibold">Sherlock Jr. (1924)</td><td><span class="text-media-movie">Movie</span></td><td>morgan</td><td><button type="button" class="kit-editable"><span class="text-frosted-blue/70">Add a note</span><span class="material-symbols-outlined" aria-hidden="true">edit</span></button></td><td><span class="kit-dotpill" data-tone="ok">Available</span></td><td class="kit-num">0 d 6 h</td><td class="kit-num">6.1 GB</td></tr>
+          </tbody>
+          <tfoot>
+            <tr><td class="kit-pin"></td><td class="kit-pin2">4 requests</td><td></td><td>4 people</td><td></td><td>1 available</td><td class="kit-num">Median 3 d 20 h</td><td class="kit-num">59.4 GB</td></tr>
+          </tfoot>
+        </table>
+      </div>
+      <p class="kit-src">Rows 36px, 14px tabular numbers, numbers right-aligned. Title and the checkbox stay pinned while the table scrolls. Second row shows a cell being edited (Enter saves, Escape cancels). Media words use <code>.text-media-*</code> (theme.css:182).</p>
+
+      <div class="grid gap-4 mt-6 sm:grid-cols-2">
+        <div>
+          <p class="kit-cap mb-2">Column menu (from "Title")</p>
+          <div class="kit-pop ws-frost" role="menu" aria-label="Title column">
+            <button type="button" role="menuitem" class="kit-menu-item"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span>Sort A to Z</button>
+            <button type="button" role="menuitem" class="kit-menu-item"><span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>Sort Z to A</button>
+            <div class="kit-menu-sep" role="separator"></div>
+            <button type="button" role="menuitem" class="kit-menu-item"><span class="material-symbols-outlined" aria-hidden="true">push_pin</span>Unpin column</button>
+            <button type="button" role="menuitem" class="kit-menu-item"><span class="material-symbols-outlined" aria-hidden="true">visibility_off</span>Hide column</button>
+          </div>
+        </div>
+        <div>
+          <p class="kit-cap mb-2">Filter (from "Waiting")</p>
+          <div class="kit-pop ws-frost" role="dialog" aria-label="Filter Waiting">
+            <div class="kit-pop-tabs" role="tablist"><button type="button" role="tab" aria-selected="true">Values</button><button type="button" role="tab" aria-selected="false">Condition</button></div>
+            <div class="kit-search" style="max-width:none"><span class="material-symbols-outlined" aria-hidden="true">search</span><label for="kitFq" class="sr-only">Search values</label><input id="kitFq" type="search" placeholder="Search values" class="placeholder:text-frosted-blue/70"></div>
+            <div class="kit-pop-list">
+              <label><input type="checkbox" checked class="rounded size-4 bg-transparent">Under 1 day<span class="kit-count">1</span></label>
+              <label><input type="checkbox" checked class="rounded size-4 bg-transparent">1 to 3 days<span class="kit-count">1</span></label>
+              <label><input type="checkbox" class="rounded size-4 bg-transparent">Over 3 days<span class="kit-count">2</span></label>
+            </div>
+            <div class="kit-pop-foot">
+              <button type="button" class="inline-flex items-center px-3 py-2 rounded-[10px] text-frosted-blue/70 text-sm font-semibold hover:text-frosted-blue hover:bg-frosted-blue/[0.06]">Reset</button>
+              <button type="button" class="ws-lift inline-flex items-center px-3 py-1.5 rounded-[10px] bg-primary text-bright text-sm font-semibold hover:bg-primary/90">Apply</button>
+            </div>
+          </div>
+          <div class="kit-pop ws-frost mt-3" role="group" aria-label="Condition filter">
+            <label for="kitCond" class="block text-[13px] font-semibold text-frosted-blue/70 mb-1.5">Show rows where Waiting</label>
+            <select id="kitCond" class="w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent pr-10"><option>is more than</option><option>is less than</option><option>is between</option></select>
+            <div class="flex items-center gap-2 mt-2"><label for="kitCondV" class="sr-only">Days</label><input id="kitCondV" type="number" value="3" class="w-full rounded-[10px] bg-frosted-blue/[0.04] border border-frosted-blue/10 px-3.5 py-2.5 text-[15px] text-frosted-blue tabular-nums focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent"><span class="text-[13px] text-frosted-blue/60 shrink-0">days</span></div>
+          </div>
+        </div>
+      </div>
+      <p class="kit-src">Popovers are <code>.ws-pop</code> + <code>.ws-frost</code> (theme.css:1006, :1383), opened with <code>WS.popOpen</code>; drawn open here. Menu rows copy the account menu (partials/shell-header.html).</p>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section id="board" class="kit-section" aria-labelledby="boardTitle">
+    <h2 id="boardTitle" class="kit-h2">Board, notes, stepper and navigation</h2>
+
+    <div class="kit-spec mt-6">
+      <div class="kit-spec-head"><h3 class="kit-h3">Ticket board</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+      <div class="kit-board">
+        <section class="kit-col" aria-labelledby="kitColOpen">
+          <h4 id="kitColOpen" class="kit-col-head">Open <span class="kit-wip">3</span></h4>
+          <button type="button" class="kit-card ws-lift"><span class="kit-card-title block">Subtitles out of sync on the living room TV</span><span class="kit-card-meta"><span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-semibold bg-status-warn/10 text-status-warn-text">High priority</span>2 h ago</span></button>
+          <div class="kit-card--ghost" aria-hidden="true"></div>
+          <button type="button" class="kit-card ws-lift"><span class="kit-card-title block">Can't sign in on my phone</span><span class="kit-card-meta">alex, 1 d ago</span></button>
+        </section>
+        <section class="kit-col kit-col--full" aria-labelledby="kitColProg">
+          <h4 id="kitColProg" class="kit-col-head">In progress <span class="kit-wip" data-full>4 of 4, full</span></h4>
+          <div class="ws-drop-before relative"><button type="button" class="kit-card kit-card--drag" aria-grabbed="true" aria-describedby="kitDragHelp"><span class="kit-card-title block">Book shows the wrong cover</span><span class="kit-card-meta"><span class="material-symbols-outlined text-base" aria-hidden="true">drag_indicator</span>Moving to In progress</span></button></div>
+          <button type="button" class="kit-card ws-lift"><span class="kit-card-title block">Request stuck at Approved</span><span class="kit-card-meta"><span class="kit-timer" data-tone="warn">Due in 3 h 12 m</span></span></button>
+        </section>
+        <section class="kit-col" aria-labelledby="kitColDone">
+          <h4 id="kitColDone" class="kit-col-head">Resolved <span class="kit-wip">12</span></h4>
+          <button type="button" class="kit-card ws-lift"><span class="kit-card-title block">Add the 1950s sci-fi collection</span><span class="kit-card-meta">priya, 3 d ago</span></button>
+        </section>
+      </div>
+      <p id="kitDragHelp" class="kit-src">Drag is never the only way (WCAG 2.5.7): each card's menu has "Move to…", and Space then arrow keys move it. Drop line is the existing <code>.ws-drop-before</code> (theme.css:1929). A full column outlines in warn and says "full" in words.</p>
+    </div>
+
+    <div class="kit-grid">
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Comments and internal note</h3></div>
+        <div class="kit-stack" style="gap:12px">
+          <div class="p-3 rounded-inner bg-frosted-blue/[0.04]"><div class="flex items-center justify-between gap-3 mb-1.5"><span class="text-label font-semibold text-frosted-blue">You</span><span class="text-label text-frosted-blue/70">2 h ago</span></div><p class="text-body text-frosted-blue">It happens on every episode, about two seconds late.</p></div>
+          <div class="p-3 rounded-inner bg-primary/10"><div class="flex items-center justify-between gap-3 mb-1.5"><span class="text-label font-semibold text-frosted-blue">Admin</span><span class="text-label text-frosted-blue/70">1 h ago</span></div><p class="text-body text-frosted-blue">Thanks. Trying a new subtitle file now.</p></div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--have">Existing</span> tickets.js:630</p>
+          <div class="kit-note" role="note" aria-label="Internal note">
+            <div class="kit-note-head"><span class="inline-flex items-center gap-1.5 font-semibold text-frosted-blue"><span class="material-symbols-outlined text-base" aria-hidden="true">lock</span>Internal note, only admins see this</span><span class="text-frosted-blue/70">40 m ago</span></div>
+            <p class="text-body text-frosted-blue">The file came from the wrong release. Swap it before replying.</p>
+          </div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--new">New</span> hatched, outlined, and labelled in words</p>
+        </div>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Request progress</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+        <ol class="kit-steps" aria-label="Request progress">
+          <li class="kit-step" data-done><span class="kit-step-n"><span class="material-symbols-outlined" aria-hidden="true">check</span></span>Requested<span class="sr-only">, done</span></li>
+          <li class="kit-step" data-done><span class="kit-step-n"><span class="material-symbols-outlined" aria-hidden="true">check</span></span>Approved<span class="sr-only">, done</span></li>
+          <li class="kit-step" aria-current="step"><span class="kit-step-n">3</span>Downloading</li>
+          <li class="kit-step"><span class="kit-step-n">4</span>Ready to watch</li>
+        </ol>
+        <p class="kit-src">Numbers because the order is real. Done steps show a check, the current one the primary fill and <code>aria-current="step"</code>.</p>
+      </div>
+    </div>
+
+    <div class="kit-spec mt-4">
+      <div class="kit-spec-head"><h3 class="kit-h3">Navigation shell as it exists</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+      <div class="kit-row" style="align-items:flex-start;gap:24px">
+        <div class="kit-shell-frame">
+          <aside id="kitSidebar" class="flex w-64 max-w-full bg-baltic-blue/20 border-r border-steel-blue/30 flex-col shrink-0" aria-label="Sidebar specimen">
+            <div class="p-6 flex flex-col items-center">
+              <div class="size-14 bg-primary rounded-lg flex items-center justify-center mb-3"><span class="material-symbols-outlined text-bright font-bold text-3xl" aria-hidden="true">dns</span></div>
+              <p class="text-frosted-blue font-bold text-lg leading-none text-center">WebServarr</p>
+            </div>
+            <nav class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-1" aria-label="Main (specimen)">
+              <a class="relative flex items-center gap-3 px-4 py-2.5 rounded-lg bg-primary text-bright font-bold transition-all shadow-baltic-blue/20" href="#board" aria-current="page"><span class="ws-nav-icon material-symbols-outlined fill-1 shrink-0" aria-hidden="true">home</span><span class="flex flex-col min-w-0 leading-tight"><span class="flex items-baseline min-w-0"><span class="truncate">Home</span></span><span class="text-[10px] font-normal truncate mt-0.5 text-bright/80">See what's happening</span></span></a>
+              <a class="relative flex items-center gap-3 px-4 py-2.5 rounded-lg hover:bg-frosted-blue/5 text-frosted-blue transition-all group" href="#board"><span class="ws-nav-icon material-symbols-outlined text-steel-blue group-hover:text-frosted-blue transition-colors shrink-0" aria-hidden="true">movie</span><span class="flex flex-col min-w-0 leading-tight"><span class="flex items-baseline min-w-0"><span class="truncate">Requests</span></span><span class="text-[10px] font-normal truncate mt-0.5 text-steel-blue">Request a movie or show</span></span></a>
+              <a class="relative flex items-center gap-3 px-4 py-2.5 rounded-lg hover:bg-frosted-blue/5 text-frosted-blue transition-all group" href="#board"><span class="ws-nav-icon material-symbols-outlined text-steel-blue group-hover:text-frosted-blue transition-colors shrink-0" aria-hidden="true">report_problem</span><span class="flex flex-col min-w-0 leading-tight"><span class="flex items-baseline min-w-0"><span class="truncate">Issues</span></span><span class="text-[10px] font-normal truncate mt-0.5 text-steel-blue">Report a problem with media</span></span></a>
+              <a class="relative flex items-center gap-3 px-4 py-2.5 rounded-lg hover:bg-frosted-blue/5 text-frosted-blue transition-all group" href="#board"><span class="ws-nav-icon material-symbols-outlined text-steel-blue group-hover:text-frosted-blue transition-colors shrink-0" aria-hidden="true">menu_book</span><span class="flex flex-col min-w-0 leading-tight"><span class="flex items-baseline min-w-0"><span class="truncate">Books</span><span class="nav-new-badge">New!</span></span><span class="text-[10px] font-normal truncate mt-0.5 text-steel-blue">Read and listen to books</span></span></a>
+              <a class="relative flex items-center gap-3 px-4 py-2.5 rounded-lg hover:bg-frosted-blue/5 text-frosted-blue transition-all group" href="#board"><span class="ws-nav-icon material-symbols-outlined text-steel-blue group-hover:text-frosted-blue transition-colors shrink-0" aria-hidden="true">settings</span><span class="flex flex-col min-w-0 leading-tight"><span class="flex items-baseline min-w-0"><span class="truncate">Settings</span></span><span class="text-[10px] font-normal truncate mt-0.5 text-steel-blue">Manage the site</span></span></a>
+            </nav>
+          </aside>
+        </div>
+        <div class="kit-stack" style="flex:1 1 320px;min-width:0">
+          <div class="kit-phone">
+            <div class="bg-background-dark/80 border-b border-steel-blue/20"><div class="h-14 flex items-center justify-between gap-3 px-4"><p class="min-w-0 truncate text-[17px] font-bold tracking-[-0.02em] text-frosted-blue">Home</p><span class="ws-status-chip" data-state="ok" style="visibility:visible"><span class="ws-status-chip-face"><span class="ws-status-dot" aria-hidden="true"></span><span class="ws-status-chip-word">Online</span></span></span><span class="material-symbols-outlined text-steel-blue" aria-hidden="true">notifications</span></div></div>
+            <div class="kit-phone-body">Page content scrolls between the bars.</div>
+            <nav class="ws-tabbar" aria-label="Tab bar specimen"><ul class="ws-tabbar-list">
+              <li><a class="ws-navtab" href="#board" aria-current="page"><span class="ws-navtab-icon"><span class="material-symbols-outlined" aria-hidden="true">home</span></span><span class="ws-navtab-label">Home</span></a></li>
+              <li><a class="ws-navtab" href="#board"><span class="ws-navtab-icon"><span class="material-symbols-outlined" aria-hidden="true">movie</span><span class="ws-navtab-badge">2</span></span><span class="ws-navtab-label">Requests</span></a></li>
+              <li><a class="ws-navtab" href="#board"><span class="ws-navtab-icon"><span class="material-symbols-outlined" aria-hidden="true">report_problem</span></span><span class="ws-navtab-label">Issues</span></a></li>
+              <li><a class="ws-navtab" href="#board"><span class="ws-navtab-icon"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span></span><span class="ws-navtab-label">Calendar</span></a></li>
+              <li><button type="button" class="ws-navtab"><span class="ws-navtab-icon"><span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></span><span class="ws-navtab-label">More</span></button></li>
+            </ul></nav>
+          </div>
+          <p class="kit-src">Server-rendered from app/static/partials/shell-sidebar.html and app/pages.py (<code>_LINK_ACTIVE</code>, <code>_LINK</code>, <code>_TAB</code>). Specimens are unfixed copies; in the app the sidebar shows from 1024px and the top bar and tab bar below it (theme.css:1124). Logo stand-in icon here; the shipped logo is /static/webservarr.svg.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section id="overlays" class="kit-section" aria-labelledby="overlaysTitle">
+    <h2 id="overlaysTitle" class="kit-h2">Telemetry, overlays and states</h2>
+
+    <div class="kit-spec mt-6">
+      <div class="kit-spec-head"><h3 class="kit-h3">Server at a glance</h3><span class="kit-tag kit-tag--new"><span class="material-symbols-outlined" aria-hidden="true">add</span>New: no implementation yet</span></div>
+      <dl class="kit-strip">
+        <div class="kit-metric"><dt>Watching now</dt><dd><span class="kit-metric-v">3</span><span class="kit-metric-d"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span>1 since 8 pm</span></dd></div>
+        <div class="kit-metric"><dt>Processor</dt><dd><span class="kit-metric-v">42%</span><div class="kit-meter" role="meter" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-label="Processor use"><i style="width:42%"></i></div></dd></div>
+        <div class="kit-metric"><dt>Storage</dt><dd><span class="kit-metric-v">87%</span><span class="kit-metric-d text-status-warn-text">Nearly full</span><div class="kit-meter" data-tone="warn" role="meter" aria-valuenow="87" aria-valuemin="0" aria-valuemax="100" aria-label="Storage used"><i style="width:87%"></i></div></dd></div>
+        <div class="kit-metric"><dt>Uptime, 30 days</dt><dd><span class="kit-metric-v">99.94%</span><span class="kit-metric-s"><span class="ws-light ws-light-ok"></span>All services up</span></dd></div>
+        <div class="kit-metric"><dt>Requests waiting</dt><dd><span class="kit-metric-v">5</span><span class="kit-metric-d"><span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>2 from yesterday</span></dd></div>
+      </dl>
+      <p class="kit-src">One row, hairline dividers, no boxes. Values 24px extrabold like the Insights figures (insights.js:868). Meters use the gauge colour <code>--ws-gauge-*</code> and switch to warn only past a limit, with words.</p>
+    </div>
+
+    <div class="kit-grid">
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Toasts</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack" style="gap:8px">
+          <div class="pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border ws-frost text-sm font-semibold text-frosted-blue kit-toast-demo"><span class="ws-light ws-light-ok"></span><span class="min-w-0 flex-1">Saved</span></div>
+          <div class="pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border ws-frost text-sm font-semibold text-frosted-blue kit-toast-demo"><span class="ws-light ws-light-unconfigured"></span><span class="min-w-0 flex-1">Copied</span></div>
+          <div class="pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border ws-frost text-sm font-semibold text-status-err-text kit-toast-demo"><span class="ws-light ws-light-error"></span><span class="min-w-0 flex-1">Couldn't open Requests. Check your connection.</span><button type="button" class="shrink-0 -my-1 ml-1 px-3 py-1.5 rounded-lg bg-frosted-blue/[0.08] text-frosted-blue text-xs font-semibold">Retry</button></div>
+        </div>
+        <p class="kit-src"><code>WSUI.toast(message, 'ok' | 'err' | 'info', {action})</code>, ui.js:115. Placement and motion: theme.css:1054. Info today is a neutral dot; the proposed info colour would replace it.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Alert banners</h3></div>
+        <div class="kit-stack" style="gap:8px">
+          <div role="status" class="flex items-center gap-3 rounded-xl border border-frosted-blue/10 bg-primary/15 px-4 py-3 text-sm font-semibold text-frosted-blue"><span class="material-symbols-outlined text-base" aria-hidden="true">visibility_off</span>This page is turned off. Only admins can see it.</div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--have">Existing</span> page-off banner, app/pages.py:621</p>
+          <div class="kit-banner" data-tone="info" role="status"><span class="material-symbols-outlined" aria-hidden="true">info</span><p><strong>Maintenance tonight.</strong> Streams may stop for about 10 minutes after 2 am.</p></div>
+          <div class="kit-banner" data-tone="warn" role="status"><span class="material-symbols-outlined" aria-hidden="true">warning</span><p><strong>Requests are slow.</strong> New ones may take a few hours.</p></div>
+          <div class="kit-banner" data-tone="err" role="alert"><span class="material-symbols-outlined" aria-hidden="true">error</span><p><strong>Plex is down.</strong> Nothing will play until it is back. You don't need to report it.</p></div>
+          <div class="kit-banner" data-tone="ok" role="status"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><p><strong>Back to normal.</strong> Everything is working again.</p></div>
+          <p class="kit-cap"><span class="kit-tag kit-tag--new">New</span> toned banners: icon, bold lead word in the status text colour, plain sentence</p>
+        </div>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Activity and audit log</h3></div>
+        <ul class="ws-pinned" style="display:block">
+          <li class="ws-pinned__row" data-type="down"><span class="ws-pinned__icon material-symbols-outlined" aria-hidden="true">error</span><span class="ws-pinned__text">Plex is down</span><span class="ws-pinned__time">since 21:04</span></li>
+          <li class="ws-pinned__row" data-type="important"><span class="ws-pinned__icon material-symbols-outlined" aria-hidden="true">campaign</span><span class="ws-pinned__text">Maintenance tonight at 2 am</span><span class="ws-pinned__time">20:30</span></li>
+        </ul>
+        <p class="kit-cap mb-3"><span class="kit-tag kit-tag--have">Existing</span> pinned event rows, <code>.ws-pinned</code> theme.css:1703</p>
+        <ol class="kit-log" aria-label="Settings changes">
+          <li data-type="note"><span class="kit-tick" aria-hidden="true"></span><span class="kit-av kit-av--1" aria-hidden="true">P</span><p class="kit-log-what"><b>priya</b> turned on Allow Plex sign-in<span class="kit-log-diff">Settings &gt; Sign-in: Off to On</span></p><time datetime="2026-12-20T09:14">09:14</time></li>
+          <li data-type="down"><span class="kit-tick" aria-hidden="true"></span><span class="kit-av kit-av--3" aria-hidden="true">S</span><p class="kit-log-what"><b>System</b> marked Calendar as down<span class="kit-log-diff">No answer for 5 minutes</span></p><time datetime="2026-12-20T08:52">08:52</time></li>
+          <li data-type="up"><span class="kit-tick" aria-hidden="true"></span><span class="kit-av kit-av--0" aria-hidden="true">A</span><p class="kit-log-what"><b>alex</b> approved 3 requests</p><time datetime="2026-12-19T22:40">Yesterday</time></li>
+        </ol>
+        <p class="kit-cap mt-2"><span class="kit-tag kit-tag--new">New</span> audit row: tick (event colour, as <code>.ws-wheel__mark</code>), who, what, before and after, time</p>
+      </div>
+
+      <div class="kit-spec kit-spec--wide">
+        <div class="kit-spec-head"><h3 class="kit-h3">Dialog</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-dialog-demo">
+          <div class="ws-frost w-full max-w-lg mx-auto rounded-2xl border p-6" role="group" aria-label="Dialog specimen">
+            <h4 class="text-[20px] font-bold tracking-tight text-frosted-blue">Discard unsaved changes?</h4>
+            <div class="mt-2 text-[15px] text-frosted-blue/70">You have 2 unsaved changes on Appearance. Switching tabs throws them away.</div>
+            <div class="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <button type="button" class="ws-lift inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-frosted-blue/[0.06] text-frosted-blue text-sm font-semibold hover:bg-frosted-blue/10 transition-colors">Keep editing</button>
+              <button type="button" class="ws-lift inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-frosted-blue/[0.06] text-frosted-blue text-sm font-semibold ring-1 ring-inset ring-[rgb(var(--ws-status-err))] hover:bg-frosted-blue/10 transition-colors">Discard changes</button>
+            </div>
+          </div>
+        </div>
+        <p class="kit-src"><code>WSUI.confirm({title, body, confirmLabel, danger})</code>, ui.js:234: traps focus, Escape cancels, a danger dialog starts on Cancel. Copy from settings/kit.js:1042.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Loading and empty</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack" style="gap:8px" aria-hidden="true">
+          <div class="skel skel-row"></div>
+          <div class="skel skel-line w-2/3"></div>
+          <div class="skel skel-line w-1/2"></div>
+        </div>
+        <div class="mt-6 text-frosted-blue/70">
+          <p class="text-body">Nothing waiting. New requests show up here.</p>
+          <a href="#grid" class="mt-3 ws-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] bg-frosted-blue/[0.06] text-frosted-blue text-sm font-semibold hover:bg-frosted-blue/10">See all requests</a>
+        </div>
+        <p class="kit-src">Skeletons <code>.skel</code> theme.css:1461 at the size of the real thing. Empty states: one friendly line and an action.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section id="contrast" class="kit-section" aria-labelledby="contrastTitle">
+    <h2 id="contrastTitle" class="kit-h2">Measured contrast</h2>
+    <p class="kit-lede">WCAG 2.2 ratios for pairs shown on this sheet, to two decimals (a pair passes only if the exact value clears the bar). Full list and the method are in docs/ui-kit.md.</p>
+    <div class="kit-scroll mt-6" tabindex="0" role="region" aria-label="Contrast table">
+      <table class="kit-contrast">
+        <thead><tr><th scope="col">Pair</th><th scope="col" class="kit-num">Ratio</th><th scope="col">Needs</th><th scope="col">Result</th></tr></thead>
+        <tbody>
+          <tr><td>Text on page</td><td class="kit-num">16.73</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Muted text (70%) on surface</td><td class="kit-num">7.93</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Help text (60%) on page</td><td class="kit-num">6.06</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Faint text (45%) on page</td><td class="kit-num">3.72</td><td>4.5</td><td><strong>Fails for text</strong></td></tr>
+          <tr><td>Bright on primary (buttons)</td><td class="kit-num">7.47</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Text on primary</td><td class="kit-num">5.95</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Accent (sidebar sublabel) on page</td><td class="kit-num">5.19</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Warn words on warn tint</td><td class="kit-num">12.77</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Error words on error tint</td><td class="kit-num">10.77</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Page colour on solid warn badge</td><td class="kit-num">12.58</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Page colour on solid danger badge</td><td class="kit-num">7.59</td><td>4.5</td><td>Pass</td></tr>
+          <tr><td>Focus ring on page</td><td class="kit-num">16.73</td><td>3</td><td>Pass</td></tr>
+          <tr><td>Primary fill edge on page</td><td class="kit-num">2.81</td><td>3</td><td><strong>Fails as a boundary</strong></td></tr>
+          <tr><td>Field border (10%) on page</td><td class="kit-num">1.17</td><td>3</td><td><strong>Fails as a boundary</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="kit-src" style="margin-block:64px 32px">WebServarr UI kit. Values are the shipped defaults; an operator's own colours, font and frost replace them at run time.</p>
+</div>
+</main>
+<script>
+/* Sheet-only behaviour: the segmented control's pressed state. */
+document.querySelectorAll('#kitPeriod button').forEach(function (b, _, all) {
+  b.addEventListener('click', function () { all.forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); });
+});
+</script>
+</body>
+</html>
