@@ -295,7 +295,19 @@ var NewsEditor = (function () {
     actions.appendChild(publish);
     actions.appendChild(draft);
     actions.appendChild(cancel);
-    wrap.appendChild(actions);
+    var foot = el('div');
+    foot.appendChild(actions);
+    // Only a post's first publish sends a push, so only that one is told.
+    if (!post || !post.published_at) {
+      var note = el('p', 'mt-3 flex items-start gap-2 text-[13px] leading-5 text-frosted-blue/70');
+      note.appendChild(icon('notifications', 'shrink-0 text-base leading-5'));
+      var words = el('span', 'min-w-0', 'Publishing sends a push notification to everyone who turned on news notifications.');
+      words.id = 'newsPublishNote';
+      note.appendChild(words);
+      publish.setAttribute('aria-describedby', words.id);
+      foot.appendChild(note);
+    }
+    wrap.appendChild(foot);
 
     function save(published) {
       var s = session;   // the post this panel edits and whom to tell; fixed for this save

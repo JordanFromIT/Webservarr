@@ -10,9 +10,18 @@
  * each visit has its own state, and every listener, fetch and timer ends with
  * ctx.signal. Admins' post editor is news-editor.js (a page helper script,
  * data-ws-page-script), started from mount with the same ctx.
+ *
+ * Admins also see what each published post's push notification reached
+ * (post.push, which the server sends to admins only). One still being sent
+ * is read again with the list until its result is in, and only that line is
+ * rewritten, so an open post stays open.
  */
 
 const PAGE_SIZE = 20;
+// The poller sends a post's push within about a minute of publishing, and the
+// server stops calling it pending after five: past that nothing more is read.
+const PUSH_POLL_MS = 10000;
+const PUSH_POLL_MAX = 36;
 const FRESH_MS = 72 * 60 * 60 * 1000; // matches the homepage's "New" threshold
 
 function isAbort(e) { return !!e && e.name === 'AbortError'; }
@@ -28,6 +37,37 @@ function excerpt(html, limit) {
 function dateLabel(date) {
   if (Date.now() - date.getTime() < 604800000) return getTimeAgo(date, true);
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// What a post's push reached, for admins: '' for one not published. The
+// counts are devices, except that people says whether anyone was told at all.
+function pushParts(post) {
+  const p = post.push;
+  if (!post.published || !p) return null;
+  if (p.pending) return { icon: 'schedule', html: 'Push: sending…' };
+  if (p.tracked === false) return { icon: 'history', html: 'Sent before push results were recorded' };
+  const n = Number(p.targeted) || 0;
+  const failed = Number(p.failed) || 0;
+  if (!n) {
+    // People told on the site, with no device to push to, do have news on.
+    return { icon: 'notifications_none', html: Number(p.people) > 0 ? 'Push: reached no devices' : 'Push: no one has news notifications on' };
+  }
+  const lead = 'Push: ' + n + (n === 1 ? ' device, ' : ' devices, ') + (Number(p.succeeded) || 0) + ' delivered, ';
+  if (!failed) return { icon: 'notifications', html: lead + '0 failed' };
+  return { icon: 'warning', warn: true, html: lead + '<span class="font-semibold text-status-warn-text">' + failed + ' failed</span>' };
+}
+
+function pushInner(parts) {
+  return '<span class="material-symbols-outlined shrink-0 text-base leading-5' + (parts.warn ? ' text-status-warn' : '') + '" aria-hidden="true">' + parts.icon + '</span>' +
+    '<span class="min-w-0">' + parts.html + '</span>';
+}
+
+function pushLine(post) {
+  const parts = pushParts(post);
+  if (!parts) return '';
+  // Pending: marked, so its result can replace it, and said when it does.
+  const pending = post.push.pending ? ' role="status" data-push-pending="' + escapeHtml(String(post.id)) + '"' : '';
+  return '<p data-push' + pending + ' class="mt-2 flex items-start gap-2 text-label leading-5 text-frosted-blue/70 tabular-nums">' + pushInner(parts) + '</p>';
 }
 
 // One state, one signal: a pinned or new post carries a chip, a draft its
@@ -71,7 +111,8 @@ function renderCard(post, isAdmin) {
       '<p class="text-body text-frosted-blue/70 mt-1 line-clamp-2 min-h-12">' + escapeHtml(excerpt(post.content_html, 180)) + '</p>' +
       '<div class="' + bodyClasses + ' hidden" data-news-body style="white-space:pre-line">' + post.content_html + '</div>' +
       (isAdmin
-        ? '<div class="mt-2 -ml-2 flex flex-wrap gap-1">' +
+        ? pushLine(post) +
+          '<div class="mt-2 -ml-2 flex flex-wrap gap-1">' +
             '<button type="button" data-news-action="edit" data-id="' + id + '" class="inline-flex items-center gap-1 px-2 py-1 rounded-btn text-sm font-semibold text-frosted-blue/70 hover:text-frosted-blue hover:bg-frosted-blue/[0.06]"><span class="material-symbols-outlined text-base" aria-hidden="true">edit</span>Edit</button>' +
             '<button type="button" data-news-action="pin" data-id="' + id + '" data-pinned="' + (post.pinned ? '1' : '0') + '" class="inline-flex items-center gap-1 px-2 py-1 rounded-btn text-sm font-semibold text-frosted-blue/70 hover:text-frosted-blue hover:bg-frosted-blue/[0.06]"><span class="material-symbols-outlined text-base" aria-hidden="true">push_pin</span>' + (post.pinned ? 'Unpin' : 'Pin') + '</button>' +
             '<button type="button" data-news-action="delete" data-id="' + id + '" data-title="' + escapeHtml(post.title) + '" class="inline-flex items-center gap-1 px-2 py-1 rounded-btn text-sm font-semibold text-frosted-blue/70 hover:text-frosted-blue hover:bg-frosted-blue/[0.06]"><span class="material-symbols-outlined text-base" aria-hidden="true">delete</span>Delete</button>' +
@@ -116,6 +157,10 @@ export async function mount(ctx) {
   // editor opens, so an older click whose answer lands late is ignored: the
   // panel shown is always the one asked for last.
   var _editClick = 0;
+  // While a push is still being sent: how to stop reading, how often it has been read, and a read in flight.
+  var _pushStop = null;
+  var _pushReads = 0;
+  var _pushBusy = false;
   // Admins see drafts too, and manage every post in place. The server decides
   // who gets drafts (published_only=false is ignored for anyone else); this
   // only chooses what to ask for and whether to draw the tools.
@@ -126,6 +171,63 @@ export async function mount(ctx) {
   var moreText = root.querySelector('#newsLoadMoreText');
 
   if (isAdmin && window.NewsEditor) NewsEditor.init(ctx);
+
+  // One page of posts from the server.
+  function readPosts(offset) {
+    // Fetch one past the page size: if it comes back, there is another page.
+    // Cheaper than a separate count query and never goes stale against it.
+    var url = '/api/news/?limit=' + (PAGE_SIZE + 1) + '&offset=' + offset + (isAdmin ? '&published_only=false' : '');
+    return WS.getJSON(url, { signal: signal }).then(function (posts) {
+      if (!Array.isArray(posts)) throw new Error('Unexpected response');
+      return posts;
+    });
+  }
+
+  // ---- Admin: a push still being sent ----
+
+  function pendingPushes() {
+    return Array.prototype.slice.call(listEl.querySelectorAll('[data-push-pending]'));
+  }
+
+  function stopPushes() {
+    if (_pushStop) { _pushStop(); _pushStop = null; }
+  }
+
+  // After every drawing of the list: read on while one is pending.
+  function watchPushes() {
+    stopPushes();
+    _pushReads = 0;
+    if (isAdmin && pendingPushes().length) _pushStop = WS.poll(readPushes, PUSH_POLL_MS, signal);
+  }
+
+  function readPushes() {
+    if (_pushBusy || _loading) return;
+    var cards = Array.prototype.slice.call(listEl.children);
+    var offsets = [];
+    pendingPushes().forEach(function (line) {
+      var at = cards.findIndex(function (card) { return card.contains(line); });
+      var offset = Math.floor(at / PAGE_SIZE) * PAGE_SIZE;
+      if (offsets.indexOf(offset) < 0) offsets.push(offset);
+    });
+    if (!offsets.length || _pushReads >= PUSH_POLL_MAX) { stopPushes(); return; }
+    _pushReads += 1;
+    _pushBusy = true;
+    var gen = _gen;
+    Promise.all(offsets.map(readPosts)).then(function (pages) {
+      if (gen !== _gen || signal.aborted) return;
+      var byId = {};
+      pages.forEach(function (posts) { posts.forEach(function (post) { byId[post.id] = post; }); });
+      pendingPushes().forEach(function (line) {
+        var post = byId[line.getAttribute('data-push-pending')];
+        if (!post || (post.published && post.push && post.push.pending)) return;
+        var parts = pushParts(post);
+        if (!parts) { line.remove(); return; }
+        line.innerHTML = pushInner(parts);
+        line.removeAttribute('data-push-pending');
+      });
+      if (!pendingPushes().length) stopPushes();
+    }).catch(function () { /* the next read tries again */ }).then(function () { _pushBusy = false; });
+  }
 
   // fresh: skip the cached copy and paint the server's answer (after a write).
   async function loadPage(fresh) {
@@ -140,17 +242,9 @@ export async function mount(ctx) {
 
     var offset = _offset;
     var gen = _gen;
-    // Fetch one past the page size: if it comes back, there is another page.
-    // Cheaper than a separate count query and never goes stale against it.
-    var url = '/api/news/?limit=' + (PAGE_SIZE + 1) + '&offset=' + offset + (isAdmin ? '&published_only=false' : '');
     var key = isAdmin ? 'news:archive:admin' : 'news:archive';
 
-    function fetcher() {
-      return WS.getJSON(url, { signal: signal }).then(function (posts) {
-        if (!Array.isArray(posts)) throw new Error('Unexpected response');
-        return posts;
-      });
-    }
+    function fetcher() { return readPosts(offset); }
 
     function render(posts) {
       if (gen !== _gen) return;
@@ -162,10 +256,12 @@ export async function mount(ctx) {
       if (offset === 0) {
         WS.arrive('posts', function () {
           WS.setHTML(listEl, page.length ? html : emptyState());
+          watchPushes();
         });
         _offset = page.length;
       } else {
         listEl.insertAdjacentHTML('beforeend', html);
+        watchPushes();
         _offset = offset + page.length;
       }
 
