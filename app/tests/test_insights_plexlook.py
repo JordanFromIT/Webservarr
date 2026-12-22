@@ -22,7 +22,7 @@ except Exception:  # pragma: no cover - the laptop has no app dependencies
     Base = unittest.TestCase
 if HAVE_APP:
     from app.integrations import plex_share
-    from app.models import ReadingMinutes, ReadingTotal
+    from app.models import BookVisit, ReadingMinutes, ReadingTotal
     from app.services import insights
     from app.utils import identity_key
 
@@ -219,6 +219,24 @@ class Routes(Base):
         for path in ("/api/admin/insights/top-users", "/api/admin/insights/history",
                      "/api/admin/insights/top-played", "/api/admin/insights/avatar"):
             self.assertIn(("get", path), found)
+
+    def test_everyone_says_who_has_a_picture_whatever_the_period(self):
+        """So a person with no time in the chosen period keeps theirs. A flag for
+        the avatar route, never the plex.tv address."""
+        self.book(1, "Dune", keys=["5:1"])
+        for who in (ME, THEM):
+            self.hour(who, "5:1", datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=60), H)
+            self.add(BookVisit(identity=who, seen_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=60)))
+        with mock.patch.object(insights, "plex_people", mock.AsyncMock(return_value=("1001", {"1001": "Sam"}))):
+            r = self.get("/api/admin/insights/people")
+        self.assertEqual({p["key"]: p["avatar"] for p in r.json()["people"]},
+                         {identity_key(ME): True, identity_key(THEM): False})
+        self.assertNotIn("plex.tv", r.text)
+        self.assertEqual(self.get("/api/admin/insights/top-users?period=7d").json()["people"], [])
+
+    def test_plex_tv_down_is_not_asked_again_for_pictures(self):
+        self.assertEqual(self.get("/api/admin/insights/people").status_code, 200)
+        insights.plex_thumbs.assert_not_awaited()
 
     def test_the_picture_is_served_from_this_origin(self):
         me = identity_key(ME)

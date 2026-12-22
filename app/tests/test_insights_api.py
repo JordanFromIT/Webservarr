@@ -233,6 +233,7 @@ class Routes(Base):
         for p in (mock.patch.object(session_manager, "get_redis", mock.AsyncMock(return_value=self.redis)),
                   mock.patch("app.routers.setup.is_setup_completed", return_value=True),
                   mock.patch.object(insights, "plex_people", self.people),
+                  mock.patch.object(insights, "plex_thumbs", mock.AsyncMock(return_value={})),
                   mock.patch.object(insights, "plex_plays", self.plays),
                   mock.patch.object(insights, "plex_sessions", mock.AsyncMock(return_value=[])),
                   mock.patch.object(insights, "reading_now", mock.AsyncMock(return_value=[]))):
@@ -443,6 +444,18 @@ class OwnerWhilePlexTvIsDown(Base):
         src = self.sources(r)
         self.assertEqual(sorted((p.identity, p.ms) for p in src.plays), [(ME, 1800000), (THEM, 1800000)])
         self.assertEqual(src.unavailable, [])
+
+    def test_the_pictures_come_with_the_names_in_one_read_of_plex_tv(self):
+        from app.tests.test_ticket_claim_signin import FakeRedis
+        r = FakeRedis()
+        self.people.return_value["thumbs"] = {"1001": "https://plex.tv/users/abc/avatar"}
+        src = self.sources(r)
+        thumbs = asyncio.run(insights.plex_thumbs(r))
+        self.assertEqual(self.people.await_count, 1)
+        view = insights.people_view(self.db, src, thumbs)
+        self.assertEqual({p["key"]: p["avatar"] for p in view["people"]},
+                         {identity_key(ME): True, identity_key(THEM): False})
+        self.assertNotIn("plex.tv", repr(view))
 
     def test_without_redis_the_admin_sign_in_names_the_owner(self):
         from app.models import AdminContact

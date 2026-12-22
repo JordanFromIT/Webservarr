@@ -816,11 +816,18 @@ def _public(item: dict) -> dict:
     return {k: v for k, v in item.items() if k != "at"}
 
 
-def people_view(db: Session, src: Sources) -> dict:
+def _pictured(identity: str, thumbs: Iterable[str]) -> bool:
+    """Whether the avatar route has a plex.tv picture for them (`thumbs`: the plex.tv ids that have one)."""
+    return identity.startswith("plex:") and identity[5:] in thumbs
+
+
+def people_view(db: Session, src: Sources, thumbs: Iterable[str] = ()) -> dict:
     """Everyone, most recently active first: when they were last active and
     doing what, their listening in the last 30 days (the Plex part an
     estimate), Kavita's measure of their reading in them (kavita_ms_30d) and
-    up to CURRENT_MAX books they are in the middle of."""
+    up to CURRENT_MAX books they are in the middle of. `avatar` is as in
+    top_users_view, so a person keeps their picture in a period they have no
+    time in."""
     now = src.now
     month = now - CURRENT
     places = audio_places(db)
@@ -888,11 +895,13 @@ def people_view(db: Session, src: Sources) -> dict:
                   _current(ebook_infos[ebook.book_id], "ebook", "kavita", ebook.percent, ebook.at))
 
     names = names_of(db, last, src.names)
+    have = set(thumbs)
     people = []
     for identity, (at, what) in last.items():
         items = sorted(current.get(identity, {}).values(), key=lambda i: i["at"], reverse=True)[:CURRENT_MAX]
-        people.append({"key": identity_key(identity), "name": names[identity], "last_active": utc_iso(at),
-                       "last_what": what, "listened_ms_30d": web_ms[identity], "plex_ms_30d": plex_ms[identity],
+        people.append({"key": identity_key(identity), "name": names[identity],
+                       "avatar": _pictured(identity, have), "last_active": utc_iso(at), "last_what": what,
+                       "listened_ms_30d": web_ms[identity], "plex_ms_30d": plex_ms[identity],
                        "kavita_ms_30d": kavita_ms[identity], "current": [_public(i) for i in items]})
     people.sort(key=lambda p: (p["last_active"] or "", p["name"]), reverse=True)
     return {"people": people, "unavailable": list(src.unavailable), "tracking": tracking(db)}
@@ -1406,7 +1415,7 @@ def top_users_view(db: Session, src: Sources, period: str, zone, thumbs: Iterabl
         if not total and not count:
             continue
         rows.append({"key": identity_key(identity), "name": names[identity],
-                     "avatar": identity.startswith("plex:") and identity[5:] in have,
+                     "avatar": _pictured(identity, have),
                      "sessions": count, "total_ms": total, "web_ms": t["web_ms"], "plex_ms": t["plex_ms"],
                      "kavita_ms": t["kavita_ms"]})
     rows.sort(key=lambda r: (-r["total_ms"], -r["sessions"], r["name"].casefold()))

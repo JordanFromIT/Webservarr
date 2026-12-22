@@ -108,11 +108,15 @@ async def now(request: Request, _admin: dict = Depends(require_admin), db: Sessi
 @limiter.limit(LIMIT)
 @_db_503
 async def people(request: Request, _admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    """Everyone, most recently active first (spec section 7, People)."""
+    """Everyone, most recently active first (spec section 7, People); whether there is a picture."""
     r = await _redis()
 
     async def build():
-        return insights.people_view(db, await _sources(db, r))
+        src = await _sources(db, r)
+        # The answer _sources just read the names from, so plex.tv is not asked
+        # twice; without names it could not be read, and has no pictures either.
+        thumbs = await insights.plex_thumbs(r) if src.names else {}
+        return insights.people_view(db, src, thumbs)
     return await _answer(r, "people", build)
 
 

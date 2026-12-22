@@ -1205,7 +1205,7 @@ export async function mount(ctx) {
       open.setAttribute('data-ins-person', r.key);
 
       const who = el('span', 'col-start-1 flex min-w-0 items-center gap-3 @[920px]:col-auto');
-      who.appendChild(avatar(r.key, r.name, !!r.time && r.time.avatar === true));
+      who.appendChild(avatar(r.key, r.name, (!!r.time && r.time.avatar === true) || (!!r.who && r.who.avatar === true)));
       const named = el('span', 'block min-w-0 flex-1');
       named.appendChild(el('span', 'block break-words text-[15px] font-semibold text-frosted-blue', r.name));
       if (r.who) {
@@ -1271,9 +1271,24 @@ export async function mount(ctx) {
       const on = el('span', 'col-start-1 flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 @[560px]:row-start-2 @[920px]:col-auto @[920px]:row-auto');
       const current = r.who && Array.isArray(r.who.current) ? r.who.current.filter(Boolean) : [];
       current.forEach(function (c) {
-        const how = typeof c.percent === 'number' ? ' · ' + c.percent + '%' : (c.where === 'plex' ? ' · in a Plex app' : '');
-        const b = el('span', 'min-w-0 max-w-full break-words text-[13px] leading-5 text-frosted-blue/85', text(c.title));
-        if (how) b.appendChild(el('span', 'text-frosted-blue/60', how));
+        const how = typeof c.percent === 'number' ? c.percent + '%' : (c.where === 'plex' ? 'in a Plex app' : '');
+        // One line from WIDE, two at most below: the title gives way (its full
+        // words stay in the row for a screen reader), how they are on it never
+        // does. Below WIDE that goes under a long title; its dot then falls in
+        // the row's pulled-out margin and is clipped, so no line starts with one.
+        const b = el('span', 'block min-w-0 max-w-full overflow-hidden text-[13px] leading-5 text-frosted-blue/85');
+        b.setAttribute('data-ins-current', '');
+        const line = el('span', '-ml-3 flex flex-wrap @[920px]:flex-nowrap');
+        const title = el('span', 'min-w-0 max-w-full truncate pl-3', text(c.title));
+        title.title = text(c.title);
+        line.appendChild(title);
+        if (how) {
+          const tail = el('span', 'relative shrink-0 pl-3 text-frosted-blue/60');
+          tail.appendChild(el('span', 'absolute left-0 whitespace-pre', ' · '));
+          tail.appendChild(document.createTextNode(how));
+          line.appendChild(tail);
+        }
+        b.appendChild(line);
         on.appendChild(b);
       });
       open.appendChild(on);

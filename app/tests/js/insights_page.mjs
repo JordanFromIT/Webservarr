@@ -918,6 +918,26 @@ await run('People: one ranked table, a row a person, most time first, with their
   check('and Close gives focus back to it', t.doc.activeElement === kim);
 });
 
+await run('People: a picture whatever the period, and a long title gives way to how they are on it', async (make) => {
+  const long = 'A Christmas Carol: A Signature Performance by Tim Curry';
+  const t = await mounted(make, {
+    topUsers: () => ({ body: Object.assign({}, TOP_USERS_ANSWER, { people: [] }) }),
+    people: () => ({ body: { unavailable: [], tracking: TRACKING, people: [
+      { key: KIM, name: 'Kim', avatar: true, last_active: hoursAgo(3), last_what: 'plex',
+        current: [{ book_id: 2, title: long, format: 'audio', where: 'plex', percent: null }, { book_id: 1, title: 'Dune', format: 'audio', where: 'web', percent: 42 }] },
+      { key: SAM, name: 'Sam', avatar: false, last_active: hoursAgo(4), last_what: 'visit', current: [{ book_id: 3, title: 'Emma', format: 'audio', where: 'web', percent: null }] }] } }) });
+  const pic = t.q(`[data-ins-person="${KIM}"] img`);
+  check('no time in the period, still their picture, from this origin', !!pic && pic.getAttribute('src') === '/api/admin/insights/avatar?key=' + KIM);
+  check('no picture on plex.tv: the letter', !t.q(`[data-ins-person="${SAM}"] img`));
+  check('one read of everyone, one of the period', t.net.urls('/api/admin/insights/people').length === 1 && t.net.urls('/api/admin/insights/top-users').length === 1);
+  const books = t.qa('[data-ins-current]');
+  check('each book, then how they are on it', books.map((b) => rr(b.textContent)).join('|') === long + ' · in a Plex app|Dune · 42%|Emma', books.map((b) => rr(b.textContent)));
+  const title = books[0].querySelector('[title]');
+  check('the title is cut by the page, never in the words: whole in its tooltip and for a screen reader', title.getAttribute('title') === long &&
+    title.textContent === long && title.classList.contains('truncate') && !title.closest('[aria-hidden="true"]'));
+  check('and what follows it is outside the cut, and never shrinks', !title.contains(title.nextElementSibling) && title.nextElementSibling.classList.contains('shrink-0'));
+});
+
 await run('People: the period asks again for time only, people with none in it stay listed, and more than a few fold', async (make) => {
   let answer = TOP_USERS_ANSWER;
   const many = Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1).repeat(24), name: 'P' + i, last_active: hoursAgo(i + 1), last_what: 'reading', current: [] }));
