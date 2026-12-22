@@ -2906,8 +2906,9 @@ await run('CLS: a library slower than the wait brings in the toolbar alone, only
 // Everyone who opens Books gets a window over the whole page (the page's
 // books_notice says "window" until the account has Don't show again, "off").
 // Okay works after 10 seconds and closes it for this visit only; with the
-// Don't show again box ticked it also turns it off for the account. Nothing
-// closes it before Okay works, and the box alone does nothing. Run with the real ui.js (WSUI.modal and its hold).
+// Don't show again box ticked, closing it any way also turns it off for the
+// account, with one POST. Nothing on the page closes it before Okay works, and
+// the box alone does nothing. Run with the real ui.js (WSUI.modal and its hold).
 
 const UI_SRC = readFileSync(join(STATIC, 'js/ui.js'), 'utf8');
 const LOADER = readFileSync(join(STATIC, 'js/theme-loader.js'), 'utf8');
@@ -3074,7 +3075,7 @@ await run('the window: Escape or a click outside close it like Okay, once Okay w
   await finish(esc, out);
 });
 
-await run('the window: the Don\'t show again box works during the wait, and does nothing until Okay', async (make) => {
+await run('the window: the Don\'t show again box works during the wait, and does nothing until the window closes', async (make) => {
   const t = visitWith(make);
   t.mount();
   await t.clock.advance(1000);
@@ -3090,9 +3091,6 @@ await run('the window: the Don\'t show again box works during the wait, and does
   check('ticking does not let Okay through early', windowOn(t) && posts(t).length === 0);
   await t.clock.advance(20000);
   check('the box alone never closes it, sends or keeps anything', windowOn(t) && posts(t).length === 0 && t.win.sessionStorage.getItem(SESSION_KEY) === null);
-  escape(t);
-  await t.clock.advance(50);
-  check('Escape with it ticked is not Okay: closed for this visit only', !windowOn(t) && posts(t).length === 0 && t.win.sessionStorage.getItem(SESSION_KEY) === null);
   const undone = visitWith(make);
   undone.mount();
   offBox(undone).click();
@@ -3102,6 +3100,58 @@ await run('the window: the Don\'t show again box works during the wait, and does
   await undone.clock.advance(50);
   check('ticked then unticked, Okay sends nothing', !windowOn(undone) && posts(undone).length === 0 && undone.win.sessionStorage.getItem(SESSION_KEY) === null);
   await finish(t, undone);
+});
+
+await run('the window: a ticked Don\'t show again counts however it is closed, once; unticked never does', async (make) => {
+  const hide = (t) => t.win.dispatchEvent(new t.win.Event('pagehide'));
+  // Each way out, and the seconds waited before it (0: leaving during the count).
+  const ways = [
+    ['Okay', 10, (t) => t.click('#booksNoticeWindowOkay')],
+    ['Escape', 10, (t) => escape(t)],
+    ['a click outside', 10, (t) => t.click('[data-books-notice-veil]')],
+    ['Back (the router closes every dialog, then the visit ends)', 10, (t) => { t.win.WSUI.closeDialogs(); t.ctl.abort(); }],
+    ['Back during the count', 3, (t) => { t.win.WSUI.closeDialogs(); t.ctl.abort(); }],
+    ['the visit ending any other way', 3, (t) => t.ctl.abort()],
+    ['the document going (Back to another site, a reload)', 3, (t) => { hide(t); hide(t); }],
+  ];
+  for (const [name, secs, close] of ways) {
+    const on = visitWith(make);
+    on.mount();
+    offBox(on).click();
+    await on.clock.advance(secs * 1000);
+    check(`${name}: nothing sent before it`, windowOn(on) && posts(on).length === 0);
+    close(on);
+    // Whatever else closes it afterwards sends nothing more.
+    escape(on);
+    on.ctl.abort();
+    hide(on);
+    await on.clock.advance(50);
+    check(`${name}, ticked: closed, off sent once, held for this session`, !windowOn(on) && JSON.stringify(posts(on)) === JSON.stringify([{ method: 'POST', body: { state: 'off' } }]) &&
+      on.win.sessionStorage.getItem(SESSION_KEY) === 'off', posts(on));
+    check(`${name}, ticked: the write outlives the page`, on.net.calls.find((c) => c.url === NOTICE_URL).init.keepalive === true);
+    await finish(on);
+    const no = visitWith(make);
+    no.mount();
+    await no.clock.advance(secs * 1000);
+    close(no);
+    no.ctl.abort();
+    await no.clock.advance(50);
+    check(`${name}, unticked: closed for this visit only`, !windowOn(no) && posts(no).length === 0 && no.win.sessionStorage.getItem(SESSION_KEY) === null);
+    await finish(no);
+  }
+});
+
+await run('the window: ticked, still nothing on the page closes it during the count', async (make) => {
+  const t = visitWith(make);
+  t.mount();
+  offBox(t).click();
+  await t.clock.advance(9000);
+  escape(t);
+  t.click('[data-books-notice-veil]');
+  t.click('#booksNoticeWindowOkay');
+  await t.clock.advance(50);
+  check('Escape, a click outside and Okay all wait, and nothing is sent', windowOn(t) && posts(t).length === 0);
+  await finish(t);
 });
 
 await run('the window: Okay with Don\'t show again ticked closes it and turns it off for the account', async (make) => {

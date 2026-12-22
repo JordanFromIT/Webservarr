@@ -431,8 +431,9 @@
 <!-- The audiobook notice: a window over the whole page, shell included, with
      everything behind it blurred, dimmed and inert, on every visit to Books
      until Don't show again. Okay works after 10 seconds and closes it for this
-     visit; with the Don't show again box ticked it also turns it off for the
-     account (POST /api/books/me/notice). Nothing closes it before Okay works.
+     visit; with the Don't show again box ticked, closing it any way also turns
+     it off for the account (POST /api/books/me/notice). Nothing on the page
+     closes it before Okay works.
      pages/books.js runs it (WSUI.modal with its hold). Outside the page's
      scroll box, so nothing behind it scrolls. The site's name is written in
      by the server (pages.py BOOKS_NOTICE_SITE). -->

@@ -28,7 +28,7 @@
  *   noteLine(text, href)                               a quiet line about a source that is down
  *   rememberContinue(user)                             a book was just started: the next visit holds the row's room
  *   rememberRow(kind, user)                            the same for 'upnext' and 'mylist' (a book was just added)
- *   sendBooks(method, url, body)                       a write to the person's own Books data
+ *   sendBooks(method, url, body, keepalive)            a write to the person's own Books data
  *   withBookDialog(ctx, own, changed)                  the book pop-up on the page (pages/book.js
  *                                                       bookDialog) and the page's ctx.onNavigate
  * They touch no DOM at import time.
@@ -74,9 +74,10 @@
  *
  * The audiobook notice says where audiobooks are best heard, in a window
  * over the whole page on every visit to Books. Its Okay works after
- * NOTICE_WAIT_S seconds and closes it for this visit; with its Don't show
- * again box ticked, Okay also turns it off for the account (kept on the
- * server, so on every device). Scrolled to the end of the words while Okay
+ * NOTICE_WAIT_S seconds and closes it for this visit. With its Don't show
+ * again box ticked, closing it any way (Okay, Escape, a click outside, Back,
+ * leaving the page) also turns it off for the account (kept on the server,
+ * so on every device). Scrolled to the end of the words while Okay
  * still waits, Okay says "Go back up and read the message!" (as it
  * does under a pointer or keyboard focus, in the page's CSS). The first-visit
  * guide waits for it to close.
@@ -339,12 +340,14 @@ export function rememberRow(kind, user) {
  * change the person made goes through even when they leave the page at once
  * (the page only stops drawing its answer).
  */
-export function sendBooks(method, url, body) {
+export function sendBooks(method, url, body, keepalive) {
   const init = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
   if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
+  // The browser finishes it even if the page goes away meanwhile.
+  if (keepalive) init.keepalive = true;
   return window.fetch(url, init).then(function (r) {
     return r.json().then(function (d) { return d; }, function () { return null; }).then(function (data) {
       if (!r.ok) {
@@ -1185,11 +1188,14 @@ export async function mount(ctx) {
     ctx.setTimeout(tick, 1000);
   }
 
-  /** Closed by Okay, by Escape or a click outside once Okay works, or by
-      the router before a navigation. Nothing is kept here: the window is back
-      on the next visit unless Okay turned it off. */
+  /** Closed, however it was: Okay, Escape or a click outside once Okay
+      works, or the page being left (the router, the visit's end, pagehide).
+      Every way out comes through here once, so this is where a ticked Don't
+      show again counts. Unticked, nothing is kept: it is back on the next
+      visit. */
   function windowClosed() {
     const finished = win.left <= 0;
+    const off = $('booksNoticeWindowOff').checked;
     win.modal = null;
     $('booksNoticeWindowOkay').removeAttribute('data-books-notice-nudge');
     noticeWin.hidden = true;
@@ -1202,24 +1208,20 @@ export async function mount(ctx) {
       win.guideWaiting = false;
       ctx.setTimeout(startGuide, 300);
     }
+    if (off) turnOff();
   }
 
-  /** Escape or a click outside: closed for this visit, once Okay works. */
+  /** Okay, Escape or a click outside: closed, once Okay works. */
   function closeWindow() {
     if (!win.modal || win.left > 0) return;
     win.modal.close();
   }
 
-  /** Okay, once it works: closed for this visit, and with Don't show again
-      ticked, off for the account. */
-  function answerOkay() {
-    if (!win.modal || win.left > 0) return;
-    const off = $('booksNoticeWindowOff').checked;
-    if (off) sessionSet(noticeKey, 'off');
-    win.modal.close();
-    if (!off) return;
-    // Not on the visit's signal: the answer goes through if they leave at once.
-    sendBooks('POST', NOTICE_URL, { state: 'off' }).then(null, function () {
+  /** Off for the account. */
+  function turnOff() {
+    sessionSet(noticeKey, 'off');
+    // Not on the visit's signal, and kept alive: the answer goes through if they leave at once.
+    sendBooks('POST', NOTICE_URL, { state: 'off' }, true).then(null, function () {
       if (window.WSUI && typeof window.WSUI.toast === 'function') {
         window.WSUI.toast('Don\u2019t show again wasn\u2019t saved, so the notice will be back on your next visit.', 'err');
       }
@@ -1238,7 +1240,7 @@ export async function mount(ctx) {
     if (open && (html.hasAttribute('data-book-open') || !window.WSUI || typeof window.WSUI.modal !== 'function')) open = false;
 
     if (open) {
-      $('booksNoticeWindowOkay').addEventListener('click', answerOkay, { signal: signal });
+      $('booksNoticeWindowOkay').addEventListener('click', closeWindow, { signal: signal });
       noticeWin.querySelector('[data-books-notice-veil]').addEventListener('click', closeWindow, { signal: signal });
       $('booksNoticeWindowWords').addEventListener('scroll', wordsScrolled, { passive: true, signal: signal });
       // Keyboard focus on Okay while it waits shows the nudge (the CSS); a
@@ -1249,13 +1251,18 @@ export async function mount(ctx) {
         try { keyboard = okay.matches(':focus-visible'); } catch (e) { /* older engine: treat as keyboard */ }
         if (keyboard) sayNudge();
       }, { signal: signal });
-      // Leaving the page: the window goes with it, and nothing is kept (the
-      // router closes it first; this is for any other way the visit ends).
+      // Leaving the page: the window goes with it (the router closes it
+      // first; this is for any other way the visit ends).
       const leaving = new AbortController();
       signal.addEventListener('abort', function () {
         leaving.abort();
         if (win.modal) win.modal.close();
       }, { once: true, signal: leaving.signal });
+      // The document itself going (Back to another site, a reload, the tab
+      // closed) closes nothing, so a ticked box closes it here to count.
+      window.addEventListener('pagehide', function () {
+        if (win.modal && $('booksNoticeWindowOff').checked) win.modal.close();
+      }, { signal: signal });
       openWindow();
     }
   }
