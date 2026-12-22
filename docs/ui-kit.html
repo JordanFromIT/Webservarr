@@ -640,7 +640,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 88px; }
             <button id="kitSw" type="button" role="switch" aria-checked="true" aria-labelledby="kitSwLabel" class="ws-switch" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')!=='true')"></button>
           </div>
         </div>
-        <p class="kit-src">Checkbox and radio colours: theme.css:121 over the forms plugin. Switch <code>.ws-switch</code> theme.css:1898, row layout settings/kit.js:362.</p>
+        <p class="kit-src">Checkbox and radio colours: theme.css:121 over the forms plugin. Unticked outline: text at 50% (4.41 on page, 4.46 on surface, 4.23 on frost); disabled 30%. Switch <code>.ws-switch</code> theme.css:1898, row layout settings/kit.js:362.</p>
       </div>
 
       <div class="kit-spec">
@@ -1075,6 +1075,8 @@ html { scroll-behavior: smooth; scroll-padding-top: 88px; }
           <tr><td>Muted text (70%) on surface</td><td class="kit-num">7.93</td><td>4.5</td><td>Pass</td></tr>
           <tr><td>Help text (60%) on page</td><td class="kit-num">6.06</td><td>4.5</td><td>Pass</td></tr>
           <tr><td>Faint text (45%) on page</td><td class="kit-num">3.72</td><td>4.5</td><td><strong>Fails for text</strong></td></tr>
+          <tr><td>Checkbox and radio outline (text 50%) on page</td><td class="kit-num">4.41</td><td>3</td><td>Pass</td></tr>
+          <tr><td>Checkbox and radio outline (text 50%) on frost</td><td class="kit-num">4.23</td><td>3</td><td>Pass</td></tr>
           <tr><td>Bright on primary (buttons)</td><td class="kit-num">7.47</td><td>4.5</td><td>Pass</td></tr>
           <tr><td>Text on primary</td><td class="kit-num">5.95</td><td>4.5</td><td>Pass</td></tr>
           <tr><td>Accent (sidebar sublabel) on page</td><td class="kit-num">5.19</td><td>4.5</td><td>Pass</td></tr>

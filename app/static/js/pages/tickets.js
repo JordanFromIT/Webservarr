@@ -544,7 +544,7 @@ export async function mount(ctx) {
       var pubCheck = document.createElement('input');
       pubCheck.type = 'checkbox';
       pubCheck.checked = ticket.is_public;
-      pubCheck.className = 'rounded border-steel-blue/30 bg-frosted-blue/[0.04] text-primary focus:ring-focus';
+      pubCheck.className = 'rounded bg-frosted-blue/[0.04] text-primary focus:ring-focus';
       pubLabel.appendChild(pubCheck);
       pubLabel.appendChild(document.createTextNode('Public'));
 

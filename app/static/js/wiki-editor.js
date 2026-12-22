@@ -625,7 +625,7 @@ var WikiEditor = (function () {
     var holders = _session.holders;
     HELP_PLACES.forEach(function (h) {
       var line = el('label', 'inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-frosted-blue cursor-pointer');
-      var box = el('input', 'size-4 rounded border-steel-blue/40 bg-transparent text-primary focus:ring-focus');
+      var box = el('input', 'size-4 rounded bg-transparent text-primary focus:ring-focus');
       box.type = 'checkbox';
       box.name = 'wikiEditHelp';
       box.value = h[0];

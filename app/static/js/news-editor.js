@@ -267,7 +267,7 @@ var NewsEditor = (function () {
     wrap.appendChild(body);
 
     var pinLabel = el('label', 'inline-flex items-center gap-3 text-[15px] text-frosted-blue cursor-pointer');
-    var pin = el('input', 'size-5 rounded border-frosted-blue/20 bg-transparent text-primary focus:ring-focus');
+    var pin = el('input', 'size-5 rounded bg-transparent text-primary focus:ring-focus');
     pin.type = 'checkbox';
     pin.checked = !!(post && post.pinned);
     pinLabel.appendChild(pin);

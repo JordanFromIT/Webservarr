@@ -742,8 +742,21 @@ class FormControlsFollowTheTheme(unittest.TestCase):
         self.assertIn("--tw-ring-color: rgb(var(--ws-focus))", focus)
         self.assertIn("border-color: rgb(var(--ws-focus))", focus)
         self.assertIn("--tw-ring-offset-color: rgb(var(--color-background))", focus)
-        self.assertIn("color: rgb(var(--color-primary))", self.rule("input:where([type='checkbox'], [type='radio'])"))
+        check = self.rule("input:where([type='checkbox'], [type='radio'])")
+        self.assertIn("color: rgb(var(--color-primary))", check)
+        # Unticked: at least 3:1 on the page and on the frost. Disabled: dimmer.
+        self.assertIn("border-color: rgb(var(--color-text) / .5)", check)
+        self.assertIn("border-color: rgb(var(--color-text) / .3)",
+                      self.rule("input:where([type='checkbox'], [type='radio']):where(:disabled)"))
         self.assertIn("color: rgb(var(--color-text) / .7)", self.rule("input::placeholder, textarea::placeholder"))
+
+    def test_checkboxes_set_no_outline_of_their_own(self):
+        for rel, start in (("settings/access-requests.js", "var CHECK = '"), ("news-editor.js", "var pin = el('input', '"),
+                           ("wiki-editor.js", "var box = el('input', '"), ("pages/tickets.js", "pubCheck.className = '")):
+            src = (STATIC / "js" / rel).read_text(encoding="utf-8")
+            classes = src.split(start, 1)[1].split("'", 1)[0]
+            with self.subTest(file=rel):
+                self.assertNotIn("border-", classes)
 
     def test_the_preference_toggles_hide_the_plugin_border(self):
         notif = (STATIC / "js" / "notifications.js").read_text(encoding="utf-8")

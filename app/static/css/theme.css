@@ -118,10 +118,10 @@ input:focus, textarea:focus, select:focus {
   --tw-ring-offset-color: rgb(var(--color-background));
   border-color: rgb(var(--ws-focus));
 }
-input:where([type='checkbox'], [type='radio']) {
-  color: rgb(var(--color-primary));
-  border-color: rgb(var(--color-accent) / .5);
-}
+input:where([type='checkbox'], [type='radio']) { color: rgb(var(--color-primary)); border-color: rgb(var(--color-text) / .5); }
+/* The unticked outline is 4:1 or better on the page and the frost; a disabled
+ * one is dimmer. Pages set no border of their own on a checkbox. */
+input:where([type='checkbox'], [type='radio']):where(:disabled) { border-color: rgb(var(--color-text) / .3); }
 input::placeholder, textarea::placeholder { color: rgb(var(--color-text) / .7); }
 
 /* ---- One focus ring ----

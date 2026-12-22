@@ -186,7 +186,9 @@ Shell: `label` (ui.js:27) then control then help (:28) then error line (:29). Bu
 - **Select** (Existing): `cls.input + ' pr-10'` (settings/kit.js:388), chevron drawn by theme.css:109.
 - **Suffix** (Existing): unit text `text-[13px] text-frosted-blue/60` beside the field (settings/kit.js:165).
 - **Secret / locked** (Existing): "Saved" chip with `lock`, then Quiet "Replace" and "Clear" (settings/kit.js:527).
-- **Checkbox, radio** (Existing): forms plugin, recoloured by theme.css:121.
+- **Checkbox, radio** (Existing): forms plugin, recoloured by theme.css:121. Unticked outline text/50
+  (4.41 on page, 4.46 on surface, 4.23 on frost), disabled text/30, ticked = primary fill with no outline.
+  Classes: `rounded size-5 bg-transparent`; never a `border-*` colour of its own.
 - **Switch** (Existing): `button.ws-switch[role=switch][aria-checked]` (theme.css:1898), label row settings/kit.js:362.
 - **Search with icon** (Existing): icon absolutely placed at `left-3`, input `pl-10` (issues.html:63).
 - **File input** (Existing): tickets.html:142, `file:` utilities.
@@ -324,6 +326,7 @@ the exact value clears the bar. Lighthouse colour-contrast also passed on the sh
 | Info dot (accent) on page | | | 5.19 | 3 | Pass |
 | Focus ring on page / primary / frost | `#BEEEF4` | | 16.73 / 5.95 / 12.50 | 3 | Pass |
 | Off ring (text 45%) on surface | | | 3.82 | 3 | Pass |
+| Checkbox / radio outline (text 50%) on page / surface / frost | | | 4.41 / 4.46 / 4.23 | 3 | Pass |
 | Selection: bright on primary 60% | | | 12.76 | 4.5 | Pass |
 | New flag on page | `#FFD60A` | | 14.88 | 4.5 | Pass |
 | Primary fill edge on page | `#125793` | `#000000` | 2.81 | 3 | **Fail as a boundary** |

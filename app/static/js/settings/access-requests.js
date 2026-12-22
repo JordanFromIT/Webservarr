@@ -19,7 +19,7 @@
   var KEY_ON = 'access_requests.enabled';
   var KEY_LIBS = 'access_requests.default_libraries';
   var LOAD_WAIT = 3000;
-  var CHECK = 'h-5 w-5 shrink-0 rounded border-frosted-blue/30 bg-transparent text-primary focus:ring-focus';
+  var CHECK = 'h-5 w-5 shrink-0 rounded bg-transparent text-primary focus:ring-focus';
   var CHECK_ROW = 'flex items-center gap-3 min-h-11 text-[15px] text-frosted-blue cursor-pointer';
   var CARD = 'rounded-2xl border border-frosted-blue/10 bg-frosted-blue/[0.04] p-4 sm:p-5 min-w-0';
 
