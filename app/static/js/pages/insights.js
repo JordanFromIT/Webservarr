@@ -114,7 +114,8 @@ const LIST_SHOWN = 10;
 const WIDE = 920;
 const MID = 560;
 // A choice among a few, one pressed (the period's look): Most played's lists on a phone.
-const SEG = 'ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue ' + FOCUS;
+// Each is as wide as its label needs, and they share what is left.
+const SEG = 'ws-lift h-9 flex-auto whitespace-nowrap rounded-[9px] px-0.5 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue ' + FOCUS;
 // A tab (docs/ui-kit.md, Tabs): the same box, its chosen one marked by aria-selected.
 const TAB = 'inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue ' + FOCUS_IN;
 // How much of the tab beside the chosen one stays in sight (showTab).
@@ -1494,7 +1495,7 @@ export async function mount(ctx) {
     ];
     if (!cols.some(function (c) { return c[0] === state.played.list; })) state.played.list = 'audiobooks';
 
-    const pick = el('div', 'mb-2 flex gap-1 rounded-[12px] border border-frosted-blue/15 p-1 @[560px]:hidden');
+    const pick = el('div', 'mb-2 flex gap-0.5 rounded-[12px] border border-frosted-blue/15 p-1 @[560px]:hidden');
     pick.setAttribute('role', 'group');
     pick.setAttribute('aria-label', 'Most played: which list');
     pick.setAttribute('data-ins-played-pick', '');
