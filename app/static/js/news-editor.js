@@ -208,7 +208,7 @@ var NewsEditor = (function () {
     toolbar = el('div', 'flex flex-wrap items-center gap-1 rounded-t-[10px] border border-b-0 border-frosted-blue/10 bg-frosted-blue/[0.06] px-2 py-1.5');
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', 'Formatting');
-    var heading = el('select', 'rounded-[10px] bg-transparent border border-frosted-blue/10 px-2 py-1 text-[13px] text-frosted-blue');
+    var heading = el('select', 'rounded-[10px] bg-transparent border border-frosted-blue/10 pl-2 pr-8 py-1 text-[13px] text-frosted-blue');
     heading.setAttribute('aria-label', 'Text style');
     [['p', 'Paragraph'], ['h2', 'Heading'], ['h3', 'Subheading']].forEach(function (o) {
       var op = el('option', null, o[1]);
