@@ -38,9 +38,9 @@ DB_DOWN = "Insights can't be read right now. Try again in a moment."
 NOT_HERE = "That person or book isn't here any more."
 CHECKED_JUST_NOW = "Checked moments ago. Try again shortly."
 KEY_PATTERN = r"^[0-9a-f]{24}$"
-Period = Literal["30d", "90d", "1y", "all"]
-# The Plex-style sections (Top users, history, Top played) also offer the last 7 days.
-Span = Literal["7d", "30d", "90d", "1y", "all"]
+# The page has one period for every block (services/insights.PERIODS), the last 7 days included.
+Period = Literal["7d", "30d", "90d", "1y", "all"]
+Span = Period
 AVATAR_LIMIT = "240/minute"                # a page of cards asks for up to insights.TOP_USERS_MAX at once
 AVATAR_MAX_AGE = 24 * 60 * 60
 

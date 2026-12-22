@@ -49,7 +49,7 @@ from app.utils import identity_key, utc_iso
 logger = logging.getLogger(__name__)
 
 PERIODS = {"7d": 7, "30d": 30, "90d": 90, "1y": 365, "all": None}
-BUCKETS = {"30d": "day", "90d": "week", "1y": "month", "all": "month"}
+BUCKETS = {"7d": "day", "30d": "day", "90d": "week", "1y": "month", "all": "month"}
 # Listening and reading history's bars (history_view): a few wide ones, as Plex draws them.
 HISTORY_BUCKETS = {"7d": "day", "30d": "week", "90d": "week", "1y": "month", "all": "month"}
 NOW_PLAYING = timedelta(seconds=60)        # the player checks in every 10 s while it plays

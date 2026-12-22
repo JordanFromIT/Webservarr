@@ -46,6 +46,26 @@ class Trends(Base):
                          [("Frank Herbert", 2), ("Jane Austen", 1)])
         self.assertEqual([s["name"] for s in got["top_series"]], ["Dune"])
 
+    def test_the_last_7_days_is_a_period_of_every_view(self):
+        self.book(1, "Dune", keys=["5:1"])
+        self.book(2, "Emma", keys=["6:1"])
+        self.hour(ME, "5:1", datetime(2026, 10, 9, 20), 3600000)          # inside the 7 days
+        self.hour(THEM, "5:1", datetime(2026, 10, 8, 20), 3600000)
+        self.hour(THEM, "6:1", datetime(2026, 9, 20, 21), 3600000)        # before them
+        self.add(ReadingTotal(identity=ME, day=date(2026, 10, 1), pages=100, seen_at=NOW),
+                 ReadingTotal(identity=ME, day=date(2026, 10, 9), pages=160, seen_at=NOW))
+        got = insights.trends_view(self.db, self.src(), "7d", timezone.utc)
+        self.assertEqual((got["period"], got["bucket"]), ("7d", "day"))
+        self.assertEqual(len(got["buckets"]), 8)                           # 3 Oct to 10 Oct
+        self.assertEqual(sum(b["web_ms"] for b in got["buckets"]), 7200000)
+        self.assertEqual({b["start"]: b["pages"] for b in got["buckets"]}["2026-10-09"], 60)
+        self.assertEqual([(a["week"], a["people"]) for a in got["active"]], [("2026-09-28", 0), ("2026-10-05", 2)])
+        habits = insights.habits_view(self.db, self.src(), "7d", timezone.utc)
+        self.assertEqual(habits["split"]["web_ms"], 7200000)
+        self.assertEqual(sum(sum(row) for row in habits["heatmap"]), 7200000)
+        books = insights.books_view(self.db, self.src(), "7d")
+        self.assertEqual(set(books), {"abandoned", "never_opened", "finish", "unavailable", "tracking"})
+
     def test_trends_count_a_web_play_once(self):
         self.book(1, "Dune", keys=["5:1"])
         self.hour(ME, "5:1", datetime(2026, 10, 9, 20), 1200000)
@@ -224,6 +244,11 @@ class Routes(Base):
                 self.assertEqual(self.get(path).status_code, 200)
                 self.assertEqual(self.get(path, user=dict(helpers.MEMBER)).status_code, 403)
         self.assertEqual(self.get("/api/admin/insights/trends?period=week").status_code, 422)
+        # The page's one period reaches every block, the last 7 days included.
+        for path in ("/api/admin/insights/trends?period=7d&tz=Europe/London", "/api/admin/insights/books?period=7d",
+                     "/api/admin/insights/habits?period=7d"):
+            with self.subTest(path):
+                self.assertEqual(self.get(path).status_code, 200)
         self.assertEqual(self.get("/api/admin/insights/book/99").status_code, 404)
         from app.tests.test_settings_gate import _admin_operations
         found = set(_admin_operations())
