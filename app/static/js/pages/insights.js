@@ -117,6 +117,10 @@ const MID = 560;
 const SEG = 'ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue ' + FOCUS;
 // A tab (docs/ui-kit.md, Tabs): the same box, its chosen one marked by aria-selected.
 const TAB = 'inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue ' + FOCUS_IN;
+// How a tab came to be chosen (drawBooks).
+const AS_BUILT = 0;
+const BY_CLICK = 1;
+const BY_KEY = 2;
 // A count that opens its list (Audiobook access, when all is well).
 const FOLD = 'flex min-h-10 items-center gap-2 rounded-[10px] bg-frosted-blue/[0.05] px-3 text-[15px] text-frosted-blue';
 // A list of books or people in two columns from WIDE.
@@ -438,9 +442,47 @@ export async function mount(ctx) {
   /** A section's body (its skeleton, or what an earlier load drew) becomes `node`. */
   function setBody(sectionId, node) {
     const section = $(sectionId);
+    const old = section.querySelector('[data-ins-body]');
+    // What a redraw would take with it: the keyboard's focus, when it is in
+    // the old body, and the control an open dialog gives focus back to.
+    const held = old.contains(document.activeElement) ? document.activeElement : null;
+    const heldAt = held ? placeOf(held, old) : null;
+    const opened = !!state.opener && old.contains(state.opener);
+    const openerAt = opened ? placeOf(state.opener, old) : null;
     node.setAttribute('data-ins-body', '');
-    section.querySelector('[data-ins-body]').replaceWith(node);
+    old.replaceWith(node);
     section.setAttribute('aria-busy', 'false');
+    if (opened) state.opener = sameIn(node, openerAt);
+    if (held) sameIn(node, heldAt).focus({ preventScroll: true });
+  }
+
+  /** Where a control sits in a block, in a form a redraw keeps: its own id
+      or key (the person, the book, the tab, the list a button opens), inside
+      the list or tab that holds it. Null for one that has no such name. */
+  function placeOf(at, body) {
+    const plain = /^[\w:.-]*$/;
+    const said = function (name) {
+      const v = at.getAttribute(name);
+      return v !== null && plain.test(v) ? '[' + name + '="' + v + '"]' : null;
+    };
+    const own = (at.id && plain.test(at.id) ? '#' + at.id : null) || said('data-ins-person') || said('data-ins-book') ||
+      said('data-ins-access-fold') || said('data-ins-access-check') || said('data-ins-access-who') || said('data-ins-half') ||
+      said('aria-controls') || (at.tagName === 'BUTTON' && at.closest('[data-ins-failed]') ? '[data-ins-failed] button' : null);
+    if (!own) return null;
+    for (let p = at.parentElement; p && p !== body; p = p.parentElement) {
+      if (p.id && plain.test(p.id)) return '#' + p.id + ' ' + own;
+    }
+    return own;
+  }
+
+  /** The same control in a redrawn body: the same person, book or tab. When
+      it is gone, or put away behind "Show all" or another tab, the body
+      itself (which then takes focus), so focus never falls to the page. */
+  function sameIn(node, place) {
+    const same = place ? node.querySelector(place) : null;
+    if (same && !same.closest('[role="tabpanel"].hidden, .\\!hidden')) return same;
+    node.tabIndex = -1;
+    return node;
   }
 
   function noteLine(words, source) {
@@ -582,16 +624,20 @@ export async function mount(ctx) {
     const listening = Array.isArray(data.listening) ? data.listening.filter(Boolean) : [];
     const reading = Array.isArray(data.reading) ? data.reading.filter(Boolean) : [];
     const many = listening.length + reading.length;
-    // How many, beside the heading: the number for the eye, the words for a screen reader.
+    // How many people, beside the heading (someone listening and reading is one
+    // person, two lines): the number for the eye, the words for a screen reader.
+    const who = {};
+    listening.concat(reading).forEach(function (item, i) { who[text(item.key) || 'line ' + i] = true; });
+    const heads = Object.keys(who).length;
     const count = $('insNowCount');
     clear(count);
     count.classList.toggle('hidden', !many);
     count.classList.toggle('inline-flex', !!many);
     if (many) {
-      const n = el('span', '', many.toLocaleString());
+      const n = el('span', '', heads.toLocaleString());
       n.setAttribute('aria-hidden', 'true');
       count.appendChild(n);
-      count.appendChild(el('span', 'sr-only', people(many)));
+      count.appendChild(el('span', 'sr-only', people(heads)));
     }
     if (!many) {
       box.appendChild(emptyLine('No one is listening or reading right now.'));
@@ -1086,24 +1132,46 @@ export async function mount(ctx) {
       are on (people). `data` is { people, top }: the two answers. */
   function drawPeople(data) {
     const box = el('div', PANEL);
-    const everyone = data.people && typeof data.people === 'object' ? data.people : {};
-    const top = data.top && typeof data.top === 'object' ? data.top : {};
-    sourcesDown('insPeople', [].concat(Array.isArray(everyone.unavailable) ? everyone.unavailable : [],
-      Array.isArray(top.unavailable) ? top.unavailable : []));
-    const known = (Array.isArray(everyone.people) ? everyone.people : []).filter(function (p) {
+    // Either answer can be missing (its read failed): the other is still drawn.
+    const everyone = data.people && typeof data.people === 'object' ? data.people : null;
+    const top = data.top && typeof data.top === 'object' ? data.top : null;
+    const down = [].concat(everyone && Array.isArray(everyone.unavailable) ? everyone.unavailable : [],
+      top && Array.isArray(top.unavailable) ? top.unavailable : []);
+    sourcesDown('insPeople', down);
+    // Plex app time that could not be read is never said to be nothing.
+    const plexDown = !!top && Array.isArray(top.unavailable) && top.unavailable.indexOf('plex') !== -1;
+    const known = (everyone && Array.isArray(everyone.people) ? everyone.people : []).filter(function (p) {
       return p && typeof p.key === 'string';
     });
-    fillPeople(known);
+    // The person filters are everyone's names, whether or not the period's time was read.
+    if (everyone) fillPeople(known);
     const byKey = {};
     known.forEach(function (p) { byKey[p.key] = p; });
     const rows = [];
-    (Array.isArray(top.people) ? top.people : []).forEach(function (t) {
-      if (!t || typeof t.key !== 'string' || rows.some(function (r) { return r.key === t.key; })) return;
+    const listed = {};
+    (top && Array.isArray(top.people) ? top.people : []).forEach(function (t) {
+      if (!t || typeof t.key !== 'string' || listed[t.key]) return;
+      listed[t.key] = true;
       rows.push({ key: t.key, name: text(t.name) || text((byKey[t.key] || {}).name), time: t, who: byKey[t.key] || null });
     });
     known.forEach(function (p) {
-      if (!rows.some(function (r) { return r.key === p.key; })) rows.push({ key: p.key, name: text(p.name), time: null, who: p });
+      if (listed[p.key]) return;
+      listed[p.key] = true;
+      rows.push({ key: p.key, name: text(p.name), time: null, who: p });
     });
+    if (!everyone || !top) {
+      // The half that did not load, said in place, with its own way to ask again.
+      const half = el('div', 'mb-4 flex flex-wrap items-center gap-x-4 gap-y-2');
+      half.appendChild(el('p', 'min-w-0 flex-1 basis-[18rem] ' + MUTED, top
+        ? 'When people were last here, and what they are on, couldn’t load. Their time is below.'
+        : 'People’s time ' + (SPAN_WORDS[state.period] === 'yet' ? 'so far' : SPAN_WORDS[state.period]) + ' couldn’t load. Everyone is still listed below.'));
+      const again = el('button', NEUTRAL, 'Try again');
+      again.type = 'button';
+      again.setAttribute('data-ins-half', top ? 'people' : 'time');
+      again.addEventListener('click', function () { busy('insPeople'); loadPeople(); }, { signal: signal });
+      half.appendChild(again);
+      box.appendChild(half);
+    }
     if (!rows.length) {
       box.appendChild(emptyLine('No one has listened or read yet.'));
       return box;
@@ -1150,6 +1218,7 @@ export async function mount(ctx) {
       const time = el('span', 'col-start-1 block min-w-0 @[560px]:col-start-2 @[560px]:row-start-1 @[920px]:col-auto @[920px]:row-auto');
       time.setAttribute('data-ins-time', '');
       const all = r.time ? num(r.time.total_ms) : 0;
+      const sessions = r.time ? num(r.time.sessions) : 0;
       if (all) {
         const figures = el('span', 'flex flex-wrap items-baseline gap-x-2');
         figures.appendChild(el('span', 'text-[17px] font-semibold tabular-nums text-frosted-blue', total(all)));
@@ -1169,22 +1238,32 @@ export async function mount(ctx) {
         });
         track.appendChild(fill);
         time.appendChild(track);
+      } else if (sessions) {
+        // A day of reading Kavita kept no minutes for: sessions, and no time to show.
+        const figures = el('span', 'flex flex-wrap items-baseline gap-x-2');
+        figures.appendChild(el('span', 'text-[17px] font-semibold tabular-nums text-frosted-blue', count(sessions, 'session')));
+        figures.appendChild(el('span', SMALL, 'no time kept for ' + (sessions === 1 ? 'it' : 'them')));
+        time.appendChild(figures);
       } else {
-        time.appendChild(el('span', 'block ' + SMALL, 'Nothing ' + (SPAN_WORDS[state.period] || 'in this period')));
+        time.appendChild(el('span', 'block ' + SMALL, !top ? 'Couldn’t load'
+          : plexDown ? 'Plex app time couldn’t be read' : 'Nothing ' + (SPAN_WORDS[state.period] || 'in this period')));
       }
       open.appendChild(time);
 
-      const kinds = el('span', 'col-start-1 grid grid-cols-3 gap-2 @[560px]:col-start-2 @[560px]:row-start-2 @[920px]:contents');
+      // Without the period's answer there are no figures: the three stay as columns from WIDE, empty.
+      const kinds = el('span', (top ? 'grid' : 'hidden') + ' col-start-1 grid-cols-3 gap-2 @[560px]:col-start-2 @[560px]:row-start-2 @[920px]:contents');
       KINDS.forEach(function (k) {
         const ms = r.time ? num(r.time[k.field]) : 0;
-        const cell = el('span', KIND + (ms ? ' text-frosted-blue' : ' text-frosted-blue/60'));
+        // Time that could not be read is unknown, never 0 min.
+        const unknown = !top || (plexDown && k.media === 'plex');
+        const cell = el('span', KIND + (ms && !unknown ? ' text-frosted-blue' : ' text-frosted-blue/60'));
         cell.setAttribute('data-ins-kind', k.media);
         const name = el('span', 'inline-flex items-center gap-1.5 text-frosted-blue/70 @[920px]:sr-only');
         name.appendChild(swatch(k.mark));
         name.appendChild(el('span', '', k.short));
         if (k.estimate) name.appendChild(el('span', 'sr-only', ', an estimate'));
         cell.appendChild(name);
-        cell.appendChild(el('span', '', duration(ms)));
+        cell.appendChild(el('span', '', !top ? '' : unknown ? 'Unknown' : duration(ms)));
         kinds.appendChild(cell);
       });
       open.appendChild(kinds);
@@ -1403,6 +1482,7 @@ export async function mount(ctx) {
     const grid = el('div', 'grid grid-cols-1 @[560px]:grid-cols-2 @[560px]:gap-8 @[920px]:grid-cols-4 @[920px]:gap-0');
     const sections = [];
     const buttons = [];
+    let rest = null;
     function show() {
       cols.forEach(function (c, i) {
         const on = c[0] === state.played.list;
@@ -1410,6 +1490,14 @@ export async function mount(ctx) {
         sections[i].classList.toggle('hidden', !on);
         sections[i].classList.toggle('@[560px]:block', !on);
         buttons[i].setAttribute('aria-pressed', String(on));
+        // "Show all" opens the four together, so from MID it is there when any
+        // is long. Below MID it belongs to the one list on show: there only
+        // when that list has more to show, never under a short or empty one.
+        if (on && rest) {
+          const short = c[2].length <= PLAYED_SHOWN;
+          rest.classList.toggle('hidden', short);
+          rest.classList.toggle('@[560px]:inline-flex', short);
+        }
       });
     }
     const lists = [];
@@ -1442,7 +1530,7 @@ export async function mount(ctx) {
 
     const longest = lists.reduce(function (m, ol) { return Math.max(m, ol.children.length); }, 0);
     if (longest > PLAYED_SHOWN) {
-      const rest = el('button', NEUTRAL + ' mt-3');
+      rest = el('button', NEUTRAL + ' mt-3');
       rest.type = 'button';
       rest.setAttribute('data-ins-played-more', '');
       const fold = function () {
@@ -1455,6 +1543,7 @@ export async function mount(ctx) {
       };
       rest.addEventListener('click', function () { state.open.played = state.open.played !== true; fold(); }, { signal: signal });
       fold();
+      show();
       box.appendChild(rest);
     }
     const words = ['A play is one person listening to a book on a day; a read is one person reading an ebook in the period.'];
@@ -1908,9 +1997,20 @@ export async function mount(ctx) {
     const asked = el('div', '');
     asked.setAttribute('data-ins-requested', '');
 
+    // How many there are, which can be more than the answer lists.
+    const goneN = Math.max(num(data.abandoned_count), abandoned.length);
+    const finN = Math.max(num(data.finish_count), finish.length);
+    const listed = function (pane, all, shown, which) {
+      if (all <= shown) return;
+      const p = el('p', 'mt-1 ' + SMALL, all.toLocaleString() + ' in all. The ' + shown.toLocaleString() + ' ' + which + ' are listed.');
+      p.setAttribute('data-ins-listed', '');
+      pane.insertBefore(p, pane.children[1] || null);
+    };
+    listed(gone, goneN, abandoned.length, 'touched most recently');
+    listed(fin, finN, finish.length, 'with the most starters');
     const tabs = [
-      ['abandoned', 'Abandoned', abandoned.length.toLocaleString(), gone],
-      ['finish', 'Finish rate', finish.length.toLocaleString(), fin],
+      ['abandoned', 'Abandoned', goneN.toLocaleString(), gone],
+      ['finish', 'Finish rate', finN.toLocaleString(), fin],
       ['never', 'Never opened', unopened.toLocaleString(), never],
       ['requested', 'Requested then read', '', asked]
     ];
@@ -1919,7 +2019,7 @@ export async function mount(ctx) {
     bar.setAttribute('role', 'tablist');
     bar.setAttribute('aria-label', 'How books are doing');
     const buttons = [];
-    // how: 'draw' (as the block is built), 'click' or 'key' (which also moves the focus).
+    // how: AS_BUILT (as the block is drawn), BY_CLICK or BY_KEY (which also moves the focus).
     function choose(id, how) {
       state.booksTab = id;
       tabs.forEach(function (t, i) {
@@ -1927,8 +2027,8 @@ export async function mount(ctx) {
         buttons[i].setAttribute('aria-selected', String(on));
         buttons[i].tabIndex = on ? 0 : -1;
         t[3].classList.toggle('hidden', !on);
-        if (!on || how === 'draw') return;
-        if (how === 'key') buttons[i].focus();
+        if (!on || how === AS_BUILT) return;
+        if (how === BY_KEY) buttons[i].focus();
         // On a phone the row of tabs scrolls sideways: the chosen one comes fully into it.
         if (typeof buttons[i].scrollIntoView === 'function') buttons[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
       });
@@ -1943,12 +2043,12 @@ export async function mount(ctx) {
       const n = el('span', 'font-normal tabular-nums text-frosted-blue/70 empty:hidden', t[2]);
       n.setAttribute('data-ins-tab-count', '');
       b.appendChild(n);
-      b.addEventListener('click', function () { choose(t[0], 'click'); }, { signal: signal });
+      b.addEventListener('click', function () { choose(t[0], BY_CLICK); }, { signal: signal });
       b.addEventListener('keydown', function (e) {
         const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
         if (to === null || e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
-        choose(tabs[(to + tabs.length) % tabs.length][0], 'key');
+        choose(tabs[(to + tabs.length) % tabs.length][0], BY_KEY);
       }, { signal: signal });
       buttons.push(b);
       bar.appendChild(b);
@@ -1959,7 +2059,7 @@ export async function mount(ctx) {
     });
     box.appendChild(bar);
     tabs.forEach(function (t) { box.appendChild(t[3]); });
-    choose(state.booksTab, 'draw');
+    choose(state.booksTab, AS_BUILT);
     // The fourth tab is Habits' answer, as far as it has come.
     fillRequested(asked, buttons[3].querySelector('[data-ins-tab-count]'));
     return box;
@@ -2108,19 +2208,36 @@ export async function mount(ctx) {
   function busy(id) { $(id).setAttribute('aria-busy', 'true'); }
   function period() { return encodeURIComponent(state.period); }
 
-  /** Everyone, read once a visit: it does not follow the period. A failed read is asked again. */
+  /** Everyone, read once a visit: it does not follow the period. Not kept,
+      so the next load asks again: a read that failed, and an answer with a
+      source down (kept, it would say "Plex isn't answering" for the whole visit). */
   function everyone() {
     if (!state.people) {
       const read = readLive(API + 'people');
+      const drop = function () { if (state.people === read) state.people = null; };
       state.people = read;
-      read.catch(function () { if (state.people === read) state.people = null; });
+      read.then(function (data) {
+        if (data && Array.isArray(data.unavailable) && data.unavailable.length) drop();
+      }, drop);
     }
     return state.people;
   }
 
+  /** People is two reads: everyone, and their time in the period. Either one
+      alone is still drawn (with a line for the other); only both failing is
+      the block's "couldn't load". */
   function loadPeople() {
     return load('insPeople', 'ins-people', function () {
-      return Promise.all([everyone(), readKept(withZone(API + 'top-users?period=' + period()))]).then(function (both) {
+      const half = function (read) {
+        return read.then(function (data) {
+          return data && typeof data === 'object' ? data : {};
+        }, function (err) {
+          if (quiet(err)) throw err;
+          return null;
+        });
+      };
+      return Promise.all([half(everyone()), half(readKept(withZone(API + 'top-users?period=' + period())))]).then(function (both) {
+        if (!both[0] && !both[1]) throw new Error('People: neither read answered');
         return { people: both[0], top: both[1] };
       });
     }, drawPeople);
@@ -2142,8 +2259,11 @@ export async function mount(ctx) {
     state.habits = { status: 'loading', data: null };
     fillRequested();
     return load('insHeat', 'ins-heat', function () {
+      // This load's turn (load counts it just before it reads): an answer or a
+      // failure of an earlier period's read says nothing about this one's tab.
+      const turn = state.gen.insHeat;
       return readKept(url).then(null, function (err) {
-        if (!quiet(err)) {
+        if (!quiet(err) && turn === state.gen.insHeat) {
           state.habits = { status: 'failed', data: null };
           fillRequested();
         }
@@ -2184,12 +2304,21 @@ export async function mount(ctx) {
   });
   showPeriod();
 
-  // Focus is never left under the period bar (it stays at the top while the
-  // page scrolls): a control that takes focus behind it is scrolled clear.
+  // Keyboard focus is never left under the period bar (it stays at the top
+  // while the page scrolls): a control that takes it behind the bar is scrolled clear.
   root.addEventListener('focusin', function (e) {
     const bar = $('insPeriodBar');
     const at = e.target;
     if (!bar || !at || bar.contains(at) || dialog.contains(at) || typeof at.getBoundingClientRect !== 'function') return;
+    // Only focus that came by the keyboard: a click just under the bar also
+    // focuses its target, and scrolling then would move it from under the pointer.
+    let keyed = false;
+    try {
+      keyed = at.matches(':focus-visible');
+    } catch (err) {
+      keyed = false;           // a browser without :focus-visible: leave the page where it is
+    }
+    if (!keyed) return;
     const b = bar.getBoundingClientRect();
     const r = at.getBoundingClientRect();
     if (!r.height || r.top >= b.bottom || r.bottom <= b.top) return;

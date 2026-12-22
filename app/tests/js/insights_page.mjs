@@ -395,21 +395,221 @@ await run('Right now is read again every 30 s and drawn again only when it chang
   check('three reads of Right now', t.net.urls('/api/admin/insights/now').length === 3);
 });
 
-await run('one section failing leaves the other drawn, and Try again reloads it', async (make) => {
+await run('one section failing leaves the others drawn, and Try again reloads it', async (make) => {
   let fail = true;
-  const t = await mounted(make, { people: () => (fail ? { status: 500, body: {} } : { body: PEOPLE_ANSWER }) });
+  const t = await mounted(make, { history: () => (fail ? { status: 500, body: {} } : { body: HISTORY_ANSWER }) });
   check('Right now is drawn', t.qa('[data-ins-now]').length === 2);
-  check('People says it could not load', rr(t.text('#insPeople [data-ins-failed]')).startsWith('This part couldn’t load.'));
-  const again = t.q('#insPeople [data-ins-failed] button');
+  check('the history says it could not load', rr(t.text('#insHistory [data-ins-failed]')).startsWith('This part couldn’t load.'));
+  const again = t.q('#insHistory [data-ins-failed] button');
   check('its button is the neutral kind, never a blue primary', !!again && !/bg-primary/.test(again.className));
   fail = false;
+  again.focus();
   again.click();
   await flush();
-  check('Try again draws People', t.qa('[data-ins-person]').length === 3);
-  check('everyone was asked for again, the period’s answer was kept', t.net.urls('/api/admin/insights/people').length === 2 &&
-    t.net.urls('/api/admin/insights/top-users').length === 1);
+  check('Try again draws it', t.qa('[data-ins-bars] li').length === 5 && !t.q('[data-ins-failed]'));
+  check('the button went with the failure: focus is on the block, not lost to the page', t.doc.activeElement === t.q('#insHistory [data-ins-body]') &&
+    t.doc.activeElement.tabIndex === -1);
 });
 
+await run('People: either read alone is still drawn, with a line for the other, and the person filters stay filled', async (make) => {
+  let failTop = true;
+  const t = await mounted(make, { topUsers: () => (failTop ? { status: 500, body: {} } : { body: TOP_USERS_ANSWER }) });
+  check('the period’s time failed: everyone is still listed', !t.q('#insPeople [data-ins-failed]') &&
+    t.qa('[data-ins-person]').map((r) => r.getAttribute('data-ins-person')).join() === [SAM, ODD].join());
+  check('with a line saying what is missing', rr(t.text('#insPeople')).includes('People’s time in the last 30 days couldn’t load. Everyone is still listed below.'));
+  const sam = t.q(`[data-ins-person="${SAM}"]`);
+  check('no time is claimed: not nothing, not 0 min', rr(sam.querySelector('[data-ins-time]').textContent) === 'Couldn’t load' &&
+    !rr(sam.textContent).includes('0 min') && !rr(sam.textContent).includes('Nothing') &&
+    Array.from(sam.querySelectorAll('[data-ins-kind]')).every((c) => rr(c.lastChild.textContent) === ''));
+  check('who they are and what they are on still shows', rr(sam.textContent).includes('Last active 3 hr ago, listening') && rr(sam.textContent).includes('Dune · 42%'));
+  const whose = await choicesOf(t, 'insHistoryPerson');
+  check('both person filters have everyone', whose.said.join('|') === `All users|${MARKUP}|Sam` && (await choicesOf(t, 'insTopPlayedPerson')).said.length === 3, whose);
+  const again = t.q('[data-ins-half="time"]');
+  check('its own Try again, the neutral kind', !!again && rr(again.textContent) === 'Try again' && !/bg-primary/.test(again.className));
+  failTop = false;
+  again.click();
+  await flush();
+  check('Try again reads the time, and only asks for what failed', t.qa('[data-ins-person]').length === 3 && !t.q('[data-ins-half]') &&
+    t.net.urls('/api/admin/insights/top-users').length === 2 && t.net.urls('/api/admin/insights/people').length === 1);
+
+  let failPeople = true;
+  const u = await mounted(make, { people: () => (failPeople ? { status: 500, body: {} } : { body: PEOPLE_ANSWER }) });
+  check('everyone failed: the people with time are still listed, with their time', !u.q('#insPeople [data-ins-failed]') &&
+    u.qa('[data-ins-person]').map((r) => r.getAttribute('data-ins-person')).join() === [KIM, SAM, ODD].join() &&
+    rr(u.q(`[data-ins-person="${KIM}"] [data-ins-time]`).textContent) === '1 day, 15 hr12 sessions');
+  check('with a line saying what is missing', rr(u.text('#insPeople')).includes('When people were last here, and what they are on, couldn’t load. Their time is below.') &&
+    !rr(u.text('#insPeople')).includes('Last active'));
+  failPeople = false;
+  u.q('[data-ins-half="people"]').click();
+  await flush();
+  check('Try again reads everyone again, and the kept time is not asked for', rr(u.text(`[data-ins-person="${SAM}"]`)).includes('Last active 3 hr ago') &&
+    u.net.urls('/api/admin/insights/people').length === 2 && u.net.urls('/api/admin/insights/top-users').length === 1);
+  check('and the filters are filled', (await choicesOf(u, 'insHistoryPerson')).said.length === 3);
+
+  const v = await mounted(make, { people: () => ({ status: 500, body: {} }), topUsers: () => ({ status: 500, body: {} }) });
+  check('both failed: the block’s own couldn’t load', rr(v.text('#insPeople [data-ins-failed]')).startsWith('This part couldn’t load.') && !v.q('[data-ins-person]'));
+});
+
+await run('People: “Plex isn’t answering” does not stick, and time that could not be read is never said to be nothing', async (make) => {
+  let down = true;
+  const t = await mounted(make, {
+    people: () => ({ body: Object.assign({}, PEOPLE_ANSWER, { unavailable: down ? ['plex'] : [] }) }),
+    topUsers: () => ({ body: Object.assign({}, TOP_USERS_ANSWER, { people: [TOP_USERS_ANSWER.people[0]], unavailable: down ? ['plex'] : [] }) })
+  });
+  check('the line is up', !!t.q('#insNotices [data-ins-unavailable="plex"]'));
+  const sam = () => t.q(`[data-ins-person="${SAM}"]`);
+  check('someone with no time read: Plex time is not known, so not “Nothing”', rr(sam().querySelector('[data-ins-time]').textContent) === 'Plex app time couldn’t be read' &&
+    !rr(sam().textContent).includes('Nothing'));
+  check('their Plex apps figure is unknown, not 0 min; what was read is still a figure', rr(sam().querySelector('[data-ins-kind="plex"]').textContent) === 'Plex apps, an estimateUnknown' &&
+    rr(sam().querySelector('[data-ins-kind="web"]').textContent) === 'Site0 min');
+  check('the same for someone with other time', rr(t.q(`[data-ins-person="${KIM}"] [data-ins-kind="plex"]`).textContent) === 'Plex apps, an estimateUnknown' &&
+    rr(t.q(`[data-ins-person="${KIM}"] [data-ins-kind="web"]`).textContent) === 'Site30 hr');
+  down = false;
+  t.q('[data-period="90d"]').click();
+  await flush();
+  check('everyone is asked for again while a source was down', t.net.urls('/api/admin/insights/people').length === 2);
+  check('and the line goes once Plex answers', !t.q('#insNotices [data-ins-unavailable]'));
+  check('now nothing is nothing, and Plex apps is a figure', rr(sam().querySelector('[data-ins-time]').textContent) === 'Nothing in the last 90 days' &&
+    rr(sam().querySelector('[data-ins-kind="plex"]').textContent) === 'Plex apps, an estimate0 min');
+  t.q('[data-period="1y"]').click();
+  await flush();
+  check('a full answer is kept: everyone is not asked for again', t.net.urls('/api/admin/insights/people').length === 2);
+});
+
+await run('People: sessions without minutes are shown, not “Nothing”', async (make) => {
+  const t = await mounted(make, { topUsers: () => ({ body: Object.assign({}, TOP_USERS_ANSWER, { people: [
+    { key: SAM, name: 'Sam', avatar: false, sessions: 2, total_ms: 0, web_ms: 0, plex_ms: 0, kavita_ms: 0 },
+    { key: KIM, name: 'Kim', avatar: false, sessions: 1, total_ms: 0, web_ms: 0, plex_ms: 0, kavita_ms: 0 }] }) }) });
+  check('two sessions, no time kept', rr(t.q(`[data-ins-person="${SAM}"] [data-ins-time]`).textContent) === '2 sessionsno time kept for them');
+  check('one session', rr(t.q(`[data-ins-person="${KIM}"] [data-ins-time]`).textContent) === '1 sessionno time kept for it');
+  check('nobody with a session is told nothing', !rr(t.text(`[data-ins-person="${SAM}"]`)).includes('Nothing') &&
+    rr(t.q(`[data-ins-person="${ODD}"] [data-ins-time]`).textContent) === 'Nothing in the last 30 days');
+});
+
+await run('a redraw keeps the keyboard’s focus on the same person, tab or book, and the dialog’s way back', async (make) => {
+  const t = await mounted(make);
+  const redraw = async (p) => { t.q(`[data-period="${p}"]`).click(); await flush(); };
+  const sam = t.q(`[data-ins-person="${SAM}"]`);
+  sam.focus();
+  await redraw('90d');
+  const now = t.q(`[data-ins-person="${SAM}"]`);
+  check('the person: the row was drawn again, and focus is on the new one', now !== sam && !sam.isConnected && t.doc.activeElement === now);
+  const tab = t.q('#insBooksTab-never');
+  tab.click();
+  tab.focus();
+  await redraw('1y');
+  check('the tab', t.q('#insBooksTab-never') !== tab && t.doc.activeElement === t.q('#insBooksTab-never'));
+  const book = t.q('#insBooksPane-never [data-ins-book="9"]');
+  book.focus();
+  await redraw('all');
+  check('a book in a list', t.doc.activeElement === t.q('#insBooksPane-never [data-ins-book="9"]') && t.doc.activeElement !== book);
+  const played = t.q('[data-ins-played="audiobooks"] [data-ins-book="1"]');
+  played.focus();
+  await redraw('7d');
+  check('a book in Most played, in its own list', t.doc.activeElement === t.q('[data-ins-played="audiobooks"] [data-ins-book="1"]') && t.doc.activeElement !== played);
+  const fold = t.q('[data-ins-played-pick] button');
+  fold.focus();
+  await redraw('30d');
+  check('a button named by what it shows', t.doc.activeElement === t.q('[data-ins-played-pick] button') && t.doc.activeElement !== fold);
+  // The dialog gives focus back to what opened it, even when that was drawn again behind it.
+  const row = t.q(`[data-ins-person="${KIM}"]`);
+  row.focus();
+  row.click();
+  await flush();
+  check('the dialog is open', t.q('#insDetail').hasAttribute('open'));
+  await redraw('90d');
+  check('the row behind it was drawn again', !row.isConnected);
+  t.q('[data-ins-close]').click();
+  await flush();
+  check('Close gives focus to the same person’s new row', t.doc.activeElement === t.q(`[data-ins-person="${KIM}"]`));
+  // Someone who is no longer listed: the block takes the focus, never the page.
+  const gone = t.q(`[data-ins-person="${ODD}"]`);
+  gone.focus();
+  const u = t;
+  u.net.on('/api/admin/insights/top-users', () => ({ body: Object.assign({}, TOP_USERS_ANSWER, { people: TOP_USERS_ANSWER.people.slice(0, 2) }) }));
+  u.net.on('/api/admin/insights/people', () => ({ status: 500, body: {} }));
+  u.q('[data-ins-people-more], [data-period="7d"]').click();
+  await flush();
+  check('focus is in the page’s content, not on the body', t.doc.activeElement !== t.doc.body && !!t.doc.activeElement.closest('#wsPage'));
+});
+
+await run('a late failure of an earlier period’s Time of day leaves the current period’s Requested then read alone', async (make) => {
+  const slow = deferred();
+  const t = await mounted(make, { habits: (url) => (/period=30d/.test(url) ? slow.promise.then(() => ({ status: 500, body: {} })) : { body: HABITS_ANSWER }) });
+  check('30 days is still on its way', t.q('#insHeat').getAttribute('aria-busy') === 'true' && !!t.q('[data-ins-requested] .skel'));
+  t.q('[data-period="7d"]').click();
+  await flush();
+  check('7 days is drawn', !!t.q('[data-ins-heatmap] table') && rr(t.text('[data-ins-requested]')).includes('1 of 2 requested books'));
+  slow.resolve();
+  await flush();
+  check('the old period’s failure changes nothing', !!t.q('[data-ins-heatmap] table') && !t.q('[data-ins-requested] [data-ins-failed]') &&
+    rr(t.text('[data-ins-requested]')).includes('1 of 2 requested books') && rr(t.text('#insBooksTab-requested')) === 'Requested then read2');
+});
+
+await run('Right now counts people, not lines', async (make) => {
+  const t = await mounted(make, { now: () => ({ body: {
+    listening: NOW_ANSWER.listening,
+    reading: [{ key: SAM, name: 'Sam', book_id: 3, title: 'Ulysses', format: 'ebook', where: 'reader', page: 40, percent: null }],
+    unavailable: [] } }) });
+  check('three lines', t.qa('[data-ins-now]').length === 3);
+  check('two people: Sam is listening and reading', rr(t.text('#insNowCount')) === '22 people' && t.q('#insNowCount [aria-hidden="true"]').textContent === '2');
+});
+
+await run('Books: the tabs count everything there is, past what is listed', async (make) => {
+  const t = await mounted(make, { books: () => ({ body: Object.assign({}, BOOKS_ANSWER, { abandoned_count: 240, finish_count: 131 }) }) });
+  check('the real totals', rr(t.text('#insBooksTab-abandoned')) === 'Abandoned240' && rr(t.text('#insBooksTab-finish')) === 'Finish rate131');
+  check('and each list says how many of them it shows', rr(t.text('[data-ins-abandoned] [data-ins-listed]')) === '240 in all. The 1 touched most recently are listed.' &&
+    rr(t.text('[data-ins-finish] [data-ins-listed]')) === '131 in all. The 1 with the most starters are listed.');
+  const u = await mounted(make);
+  check('an answer without totals counts what it lists, and says no more', rr(u.text('#insBooksTab-abandoned')) === 'Abandoned1' && !u.q('[data-ins-listed]'));
+});
+
+await run('Most played on a phone: Show all belongs to the list on show', async (make) => {
+  const books = Array.from({ length: 8 }, (_, i) => ({ book_id: 10 + i, title: 'Book ' + i, author: 'A', cover_url: COVER(10 + i), plays: 9 - i, people: 1, listened_ms: H, plex_ms: 0 }));
+  const t = await mounted(make, { played: () => ({ body: Object.assign({}, PLAYED_ANSWER, { audiobooks: books }) }) });
+  const more = () => t.q('[data-ins-played-more]');
+  const picks = t.qa('[data-ins-played-pick] button');
+  const onPhone = () => !more().classList.contains('hidden');
+  check('audiobooks, eight of them: it is there', onPhone() && !more().classList.contains('@[560px]:inline-flex'));
+  picks[1].click();
+  check('ebooks, one: not there on a phone, where it would do nothing', !onPhone());
+  check('but still there from the width where the four show together', more().classList.contains('@[560px]:inline-flex'));
+  picks[3].click();
+  check('series, none: never under an empty list', !onPhone() && rr(t.text('[data-ins-played="series"]')).includes('Nothing in this period.'));
+  picks[0].click();
+  check('back on audiobooks it is there again', onPhone());
+  more().click();
+  picks[1].click();
+  picks[0].click();
+  check('and stays open across a change of list', more().getAttribute('aria-expanded') === 'true' &&
+    t.qa('[data-ins-played="audiobooks"] li').filter((li) => !li.classList.contains('hidden')).length === 8);
+});
+
+await run('the page scrolls a control clear of the period bar for the keyboard only, never for a click', async (make) => {
+  const t = await mounted(make);
+  const bar = t.q('#insPeriodBar');
+  const box = t.q('[data-ins-scroll]') || t.q('#wsPage');
+  const moved = [];
+  t.win.scrollBy = (x, y) => moved.push(y);
+  if (box) { Object.defineProperty(box, 'scrollHeight', { value: 0, configurable: true }); }
+  bar.getBoundingClientRect = () => ({ top: 0, bottom: 60, left: 0, right: 800, height: 60, width: 800 });
+  const row = t.q(`[data-ins-person="${SAM}"]`);
+  row.getBoundingClientRect = () => ({ top: 50, bottom: 130, left: 0, right: 800, height: 80, width: 800 });
+  let keyed = false;
+  row.matches = (sel) => (sel === ':focus-visible' ? keyed : false);
+  row.dispatchEvent(new t.win.FocusEvent('focusin', { bubbles: true }));
+  check('a click’s focus just under the bar moves nothing', moved.length === 0, moved);
+  keyed = true;
+  row.dispatchEvent(new t.win.FocusEvent('focusin', { bubbles: true }));
+  check('the keyboard’s focus is scrolled clear of the bar', moved.length === 1 && moved[0] === 50 - 60 - 8, moved);
+  row.getBoundingClientRect = () => ({ top: 200, bottom: 280, left: 0, right: 800, height: 80, width: 800 });
+  row.dispatchEvent(new t.win.FocusEvent('focusin', { bubbles: true }));
+  check('a control already clear of it stays put', moved.length === 1);
+  row.matches = () => { throw new Error('no such selector'); };
+  row.getBoundingClientRect = () => ({ top: 50, bottom: 130, left: 0, right: 800, height: 80, width: 800 });
+  row.dispatchEvent(new t.win.FocusEvent('focusin', { bubbles: true }));
+  check('a browser that cannot say leaves the page where it is', moved.length === 1);
+});
 await run('a source that is down is said once, above everything, and the empty states say what will show', async (make) => {
   const t = await mounted(make, {
     now: () => ({ body: { listening: [], reading: [], unavailable: [] } }),
