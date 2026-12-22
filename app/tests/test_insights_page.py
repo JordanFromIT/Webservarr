@@ -86,12 +86,37 @@ class Module(unittest.TestCase):
         self.assertIn("readLive(API + 'audiobook-access?refresh=1')", code)
         page = (Path(__file__).resolve().parents[1] / "static" / "insights.html").read_text(encoding="utf-8")
         arrive = re.findall(r'data-arrive="([^"]+)"', page)
-        self.assertEqual(arrive[:3], ["ins-now", "ins-access", "ins-top-users"])
+        self.assertEqual(arrive, ["ins-now", "ins-access", "ins-people", "ins-history", "ins-trends", "ins-heat",
+                                  "ins-top-played", "ins-books"])
         # One live line for what "Check again" found, a child of the section
         # after its redrawn body, so it is in the page before anything is said.
         section = re.search(r'<section id="insAccess".*?</section>', page, re.S).group(0)
         self.assertRegex(section, r'(?s)</div>\s*(<!--.*?-->\s*)?<p id="insAccessLive" role="status" class="sr-only"></p>\s*</section>')
         self.assertEqual(section.count('role="status"'), 1)
+
+    def test_one_period_for_the_whole_page(self):
+        """Every block under the bar follows one control, 7 days included, 30 days
+        first; no block has a period of its own, and a kept answer is read
+        through the same path."""
+        page = (Path(__file__).resolve().parents[1] / "static" / "insights.html").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'data-period="([^"]+)" aria-pressed="([^"]+)"', page),
+                         [("7d", "false"), ("30d", "true"), ("90d", "false"), ("1y", "false"), ("all", "false")])
+        self.assertEqual(re.findall(r'data-ins-filter="([^"]+)"', page), ["history-media", "history-person", "top-played-person"])
+        code = self.code(keep_strings=True)
+        self.assertIn("const PERIODS = ['7d', '30d', '90d', '1y', 'all'];", code)
+        self.assertIn("return PERIODS.indexOf(p) === -1 ? '30d' : p;", code)
+        self.assertRegex(code, r"function readKept\(url\) \{[^}]*?const read = readLive\(url\);")
+        # The list of everyone, Right now and Audiobook access never follow the period.
+        self.assertIn("readLive(API + 'people')", code)
+        self.assertNotRegex(code, r"(people|now|audiobook-access)\?period=")
+
+    def test_the_page_is_one_grid_by_its_own_width(self):
+        page = (Path(__file__).resolve().parents[1] / "static" / "insights.html").read_text(encoding="utf-8")
+        self.assertEqual(page.count('class="@container"'), 1)
+        # The dialog is outside it: a container is the containing block of what it holds.
+        self.assertLess(page.index("</section>\n  </div>\n  </div>"), page.index('<dialog id="insDetail"'))
+        self.assertNotIn("ins-tint", page)
+        self.assertNotIn("ins-banner", page)
 
     def test_timers_are_the_visits(self):
         code = self.code()

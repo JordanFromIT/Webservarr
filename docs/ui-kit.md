@@ -174,6 +174,39 @@ focus-visible:outline-offset-2 focus-visible:outline-focus`.
 - Radio pills (one value, arrow keys): `.ws-sp-segs > label.ws-sp-seg > input.ws-sp-seg-input + span`
   (theme.css:746). Checked = primary fill, bright text.
 
+### Tabs (Existing, Insights)
+
+One list at a time out of a few, each tab saying how many it holds, so an empty list costs no room
+(Insights > Books: Abandoned, Finish rate, Never opened, Requested then read; `pages/insights.js`
+`drawBooks`, class string `TAB`).
+
+- `role="tablist"` with an `aria-label`, in the toggle group's box: `flex w-fit max-w-full gap-1
+  overflow-x-auto rounded-[12px] border border-frosted-blue/15 p-1`. On a phone the row scrolls
+  sideways inside its own box, never the page.
+- Each `button[role="tab"]`: `inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3
+  text-[14px] font-semibold text-frosted-blue/80 aria-selected:bg-frosted-blue/15
+  aria-selected:text-frosted-blue`, the focus ring drawn inside (`-outline-offset-2`). The count is a
+  second span, `font-normal tabular-nums text-frosted-blue/70`.
+- Chosen tab `aria-selected="true"` and `tabindex="0"`, the rest `-1`; Left, Right, Home and End move
+  the choice and the focus. Each panel is `role="tabpanel"` with `aria-labelledby` its tab.
+- Use tabs for lists that replace each other. For a value that filters what is on screen, use the
+  toggle group (`aria-pressed`) above: Insights' period, and its Most played lists on a phone.
+
+### Count that opens its list (Existing, Insights)
+
+A healthy status takes one strip: its words, then a count a list (`Turned away 1 person`,
+`Listened on the site 5 people`) that opens the list under the strip (`pages/insights.js` `drawAccess`,
+class string `FOLD`: `flex min-h-10 items-center gap-2 rounded-[10px] bg-frosted-blue/[0.05] px-3
+text-[15px]`). With something in it, it is a `button` with `aria-expanded`, `aria-controls` and a
+chevron; with nothing, a plain line saying so (`Turned away  No one`).
+
+### Page grid by its own width (Existing, Insights)
+
+A page whose blocks sit side by side sizes its columns by the width of its content column, not the
+window, so the sidebar never squeezes it: one `@container` wrapper, 12 columns from 920px
+(`@[920px]:`), a middle step from 560px (`@[560px]:`), one column below. A table that becomes a
+stack (Insights > People) gives every row the list's own columns with `grid-cols-subgrid`.
+
 ### Fields
 
 Shell: `label` (ui.js:27) then control then help (:28) then error line (:29). Built by `fieldShell`

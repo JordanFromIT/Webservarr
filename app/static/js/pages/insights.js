@@ -4,18 +4,36 @@
  * /insights, for admins only: the server sends anyone else away, and every
  * /api/admin/insights route answers 401 or 403 to them
  * (docs/superpowers/specs/2026-10-10-insights-design.md, section 7). Reading
- * and listening across everyone, in sections that each load on their own, so
- * one that fails, or whose source is down, never takes the others with it.
- * Right now is read again every 30 s while the page is visible. Audiobook
- * access, under it, says who Plex hasn't given the audiobook library, who the
- * site turned away and who has listened on the site; its "Check again" asks
- * Plex afresh (refresh=1) through the same read. Top users,
- * the listening and reading history and Top played follow Plex's own
- * dashboard (in this site's theme): each has its own quiet filters (period,
- * whose, what), and a person's card opens them in the detail dialog. Trends,
- * Books and Habits share one period picker; the choice is remembered in this
- * browser (localStorage, a convenience: the page works without it). A book
- * opens in the same dialog, from Top played, Books or a person's books.
+ * and listening across everyone, laid out as three questions under one
+ * period:
+ *
+ *   Now (no period)   Right now, read again every 30 s while the page is
+ *                     visible, and Audiobook access: a quiet strip when
+ *                     everyone can listen, moved above Right now and opened
+ *                     up when Plex leaves someone without the library. Its
+ *                     "Check again" asks Plex afresh (refresh=1).
+ *   The period        One control for everything under it, remembered in
+ *                     this browser (localStorage, a convenience: the page
+ *                     works without it). 30 days without a choice.
+ *   People            Everyone, most time in the period first (top-users),
+ *                     with when they were last here and what they are on
+ *                     (people, read once a visit). A row opens the person.
+ *   Listening and     Time in the period as stacked bars with its totals
+ *   reading           (history; its own media and person filters), active
+ *                     people and pages read (trends), time of day (habits).
+ *   Books             Most played (top-played; its own person filter), then
+ *                     Abandoned, Finish rate, Never opened (books) and
+ *                     Requested then read (habits), one at a time.
+ *
+ * The skeletons hold each block's box. On a later visit in the same document
+ * they take the shape the page had last time (lastShape): how tall each block
+ * was, and whether Audiobook access led the page.
+ *
+ * Each block loads on its own, so one that fails, or whose source is down,
+ * never takes the others with it. A source that is down is said once, above
+ * everything. A period's answers are kept for a minute, so going back to a
+ * period asks nothing, and a change of period never asks for what does not
+ * follow it (Right now, Audiobook access, people).
  *
  * Every read goes through readLive, on the page's signal. Markup is built with
  * textContent only. Time in Plex apps is called an estimate wherever it shows,
@@ -35,7 +53,9 @@ const NEUTRAL = 'ws-lift inline-flex h-10 items-center rounded-[10px] border bor
 // Focus drawn inside the box, for rows in a column that clips what overflows it.
 const FOCUS_IN = 'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus';
 const MUTED = 'text-[15px] leading-6 text-frosted-blue/70';
-// Every section's body sits on the site's frosted surface (theme.css .ws-frost).
+// Every block sits on the site's frosted surface (theme.css .ws-frost): a
+// section's body under its heading, or a card among cards in a grid.
+const CARD = 'ws-frost min-w-0 rounded-card border p-4 sm:p-6';
 const PANEL = 'ws-frost mt-4 rounded-card border p-4 sm:p-6';
 const SMALL = 'text-[13px] leading-5 text-frosted-blue/70';
 const H3 = 'text-[17px] font-semibold text-frosted-blue';
@@ -50,14 +70,12 @@ const WHAT = {
   listening: 'listening', plex: 'listening in a Plex app', reading: 'reading',
   visit: 'opening Books', request: 'asking for a book'
 };
-const PERIODS = ['30d', '90d', '1y', 'all'];
-// Top users, history and Top played: Plex's periods, the last 7 days included.
-const SPANS = ['7d', '30d', '90d', '1y', 'all'];
+// The page's one period, the last 7 days included.
+const PERIODS = ['7d', '30d', '90d', '1y', 'all'];
 const SPAN_WORDS = { '7d': 'in the last 7 days', '30d': 'in the last 30 days', '90d': 'in the last 90 days',
   '1y': 'in the last year', all: 'yet' };
 const MEDIA = ['all', 'web', 'plex', 'ebook'];
 // The filters' choices, as each one's list says them (the markup says the first one chosen).
-const SPAN_CHOICES = [['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['1y', 'Last year'], ['all', 'All time']];
 const MEDIA_CHOICES = [['all', 'All media'], ['web', 'Audiobooks on the site'], ['plex', 'Audiobooks in Plex apps'], ['ebook', 'Ebooks']];
 const EVERYONE = [['', 'All users']];
 // A filter's list: a popover from MENU_WIDE up, a bottom sheet below, as the
@@ -69,20 +87,40 @@ const OPTION = 'flex min-h-12 sm:min-h-10 cursor-pointer items-center gap-3 roun
 // Never opened: this many show until the rest are asked for.
 const NEVER_SHOWN = 10;
 // The three kinds of time, bottom to top in a history bar: how each is drawn
-// as a mark (.ins-site, the hatched estimate, the book colour) and as a top
-// user's tinted row (insights.html), and how each is said.
+// as a mark (.ins-site, the hatched estimate, the book colour) and how each is
+// said.
 const KINDS = [
-  { field: 'web_ms', media: 'web', mark: 'ins-site', tint: 'ins-tint-site', label: 'Audiobooks (site)', short: 'Site', said: 'on the site' },
-  { field: 'plex_ms', media: 'plex', mark: EST, tint: 'ins-tint-plex', label: 'Audiobooks (Plex app)', short: 'Plex apps',
+  { field: 'web_ms', media: 'web', mark: 'ins-site', label: 'Audiobooks (site)', short: 'Site', said: 'on the site' },
+  { field: 'plex_ms', media: 'plex', mark: EST, label: 'Audiobooks (Plex app)', short: 'Plex apps',
     said: 'in Plex apps (an estimate)', estimate: true },
   // Kavita's own measure of reading (its kavita_ms keys), never the site's.
-  { field: 'kavita_ms', media: 'ebook', mark: 'bg-media-book', tint: 'ins-tint-ebook', label: 'Ebooks (Kavita’s count)', short: 'Ebooks',
+  { field: 'kavita_ms', media: 'ebook', mark: 'bg-media-book', label: 'Ebooks (Kavita’s count)', short: 'Ebooks',
     said: 'reading ebooks, by Kavita’s count' }
 ];
 // The history's y axis steps up in the first of these (in minutes) that needs
 // four lines or fewer.
 const STEPS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080, 20160, 43200];
 const PERIOD_KEY = 'webservarr:insights:period';
+// A period's answer is kept this long in the page: going back to a period asks nothing.
+const KEPT_MS = 60 * 1000;
+// People: this many rows until the rest are asked for (fewer on a phone).
+const PEOPLE_SHOWN = 6;
+const PEOPLE_SHOWN_NARROW = 4;
+// Most played: each list's top this many until the rest are asked for.
+const PLAYED_SHOWN = 5;
+// Abandoned, Finish rate and Requested then read show this many, as Never opened does.
+const LIST_SHOWN = 10;
+// The page's width steps (the @container queries in insights.html and below).
+const WIDE = 920;
+const MID = 560;
+// A choice among a few, one pressed (the period's look): Most played's lists on a phone.
+const SEG = 'ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue ' + FOCUS;
+// A tab (docs/ui-kit.md, Tabs): the same box, its chosen one marked by aria-selected.
+const TAB = 'inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue ' + FOCUS_IN;
+// A count that opens its list (Audiobook access, when all is well).
+const FOLD = 'flex min-h-10 items-center gap-2 rounded-[10px] bg-frosted-blue/[0.05] px-3 text-[15px] text-frosted-blue';
+// A list of books or people in two columns from WIDE.
+const TWO = 'grid divide-y divide-frosted-blue/10 @[920px]:grid-cols-2 @[920px]:gap-x-10 @[920px]:divide-y-0';
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 // Audiobook access: each list shows this many people until the rest are asked
@@ -197,17 +235,25 @@ function timeZone() {
   }
 }
 
+// What the page looked like the last time it was drawn in this document:
+// { step, lead, h: { section: px } }. A later visit's skeletons take this
+// shape before anything is on screen. Only a later visit in the same document:
+// the first one (a full load, or the first soft navigation here) fetches this
+// module while its skeletons are already painted, and resizing them then
+// would itself move the page.
+let lastShape = null;
+
 function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
-/** The period this browser chose last time; 90 days without one (or without storage). */
+/** The period this browser chose last time; 30 days without one (or without storage). */
 function storedPeriod() {
   try {
     const p = window.localStorage.getItem(PERIOD_KEY);
-    return PERIODS.indexOf(p) === -1 ? '90d' : p;
+    return PERIODS.indexOf(p) === -1 ? '30d' : p;
   } catch (e) {
-    return '90d';              // storage blocked (a private window): the default
+    return '30d';              // storage blocked (a private window): the default
   }
 }
 
@@ -304,7 +350,9 @@ export async function mount(ctx) {
   const tz = timeZone();
   const state = {
     gen: {}, nowJSON: '', opener: null, detailGen: 0, period: storedPeriod(),
-    topUsers: '7d', history: { period: '30d', media: 'all', person: '', data: null }, played: { period: '30d', person: '' }
+    history: { media: 'all', person: '', data: null }, played: { person: '', list: 'audiobooks' },
+    people: null, habits: { status: 'loading', data: null }, booksTab: 'abandoned',
+    down: {}, kept: {}, open: {}
   };
 
   function quiet(err) { return signal.aborted || isAbort(err); }
@@ -314,9 +362,76 @@ export async function mount(ctx) {
     return WS.getJSON(url, { signal: signal });
   }
 
+  /** A period's answer, kept for KEPT_MS of this visit, so a period chosen
+      again asks nothing. Never kept: a read that failed, or an answer with a
+      source down (the server does not keep those either). */
+  function readKept(url) {
+    const hit = state.kept[url];
+    if (hit && Date.now() - hit.at < KEPT_MS) return hit.read;
+    const read = readLive(url);
+    const drop = function () { if (state.kept[url] && state.kept[url].read === read) delete state.kept[url]; };
+    state.kept[url] = { at: Date.now(), read: read };
+    read.then(function (data) {
+      if (data && Array.isArray(data.unavailable) && data.unavailable.length) drop();
+    }, drop);
+    return read;
+  }
+
   function withZone(url) {
     return tz ? url + (url.indexOf('?') === -1 ? '?' : '&') + 'tz=' + encodeURIComponent(tz) : url;
   }
+
+  // ---- The page's shape, kept from the last visit in this document ----
+
+  const grid = $('insNotices').parentNode;
+  const shape = lastShape || {};
+  const again = lastShape !== null;
+  lastShape = shape;
+
+  /** The page's width step: a height kept at one step says nothing at another. */
+  function step() {
+    const w = grid.clientWidth || 0;
+    return w >= WIDE ? 'wide' : w >= MID ? 'mid' : 'narrow';
+  }
+
+  /** Audiobook access leads the page (above Right now) when someone can't
+      listen, and follows it when all is well. The section itself is moved,
+      so the order on screen is the order Tab and a screen reader follow. */
+  function placeAccess(first) {
+    const top = $('insTop');
+    const access = $('insAccess');
+    const leads = top.firstElementChild === access;
+    if (first && !leads) top.insertBefore(access, top.firstElementChild);
+    else if (!first && leads) top.appendChild(access);
+  }
+
+  /** Before any answer, on a later visit in this document (the module is
+      already here, so this runs before the new page is painted): each
+      skeleton takes the height its block had last time at this width, and
+      Audiobook access the place it had. */
+  function holdShape() {
+    if (!again) return;
+    if (shape.lead === 'access') placeAccess(true);
+    const kept = shape.step === step() && shape.h ? shape.h : {};
+    Object.keys(kept).forEach(function (id) {
+      const h = num(kept[id]);
+      const body = $(id) ? $(id).querySelector('[data-ins-body]') : null;
+      if (!h || !body || body.children.length !== 1) return;
+      body.firstElementChild.style.height = Math.round(h) + 'px';
+    });
+  }
+
+  /** After a block is drawn: its height, and who leads, for the next visit (lastShape). */
+  function keepShape(sectionId) {
+    const body = $(sectionId).querySelector('[data-ins-body]');
+    const h = body ? num(body.offsetHeight) : 0;
+    const now = step();
+    if (shape.step !== now || !shape.h) { shape.step = now; shape.h = {}; }
+    if (h) shape.h[sectionId] = h;
+    shape.lead = $('insTop').firstElementChild === $('insAccess') ? 'access' : 'now';
+  }
+
+  holdShape();
 
   // ---- Sections ----
 
@@ -336,7 +451,8 @@ export async function mount(ctx) {
     return p;
   }
 
-  /** The lines saying a source could not be read, drawn in place of nothing else. */
+  /** The lines saying a source could not be read, drawn in place of nothing
+      else: in the person and book dialog, which is its own answer. */
   function unavailableLines(list) {
     const missing = Array.isArray(list) ? list : [];
     const box = el('div', 'mb-3 space-y-1');
@@ -347,6 +463,23 @@ export async function mount(ctx) {
       box.appendChild(noteLine('Kavita didn’t answer the last nightly read, so reading may be a day behind.', 'kavita'));
     }
     return box.firstChild ? box : null;
+  }
+
+  /** On the page a source that is down is said once, above everything
+      (#insNotices), whichever blocks' answers named it. */
+  function sourcesDown(sectionId, list) {
+    state.down[sectionId] = Array.isArray(list) ? list : [];
+    const missing = [];
+    Object.keys(state.down).forEach(function (id) {
+      state.down[id].forEach(function (s) { if (missing.indexOf(s) === -1) missing.push(s); });
+    });
+    const box = $('insNotices');
+    const said = ['plex', 'kavita'].filter(function (s) { return missing.indexOf(s) !== -1; });
+    if ((box.getAttribute('data-ins-down') || '') === said.join(',')) return;
+    box.setAttribute('data-ins-down', said.join(','));
+    clear(box);
+    const lines = unavailableLines(said);
+    if (lines) Array.prototype.slice.call(lines.children).forEach(function (line) { box.appendChild(line); });
   }
 
   function failed(retry) {
@@ -370,23 +503,52 @@ export async function mount(ctx) {
     return box;
   }
 
-  /** One section's read: the answer replaces its body in one write, in the
-      page's top-down order (WS.arrive); a failure replaces it with Try again. */
+  /** One section's read (an address, or a function that reads): the answer
+      replaces its body in one write, in the page's top-down order
+      (WS.arrive); a failure replaces it with Try again. */
   function load(sectionId, arriveKey, url, draw) {
     const gen = (state.gen[sectionId] || 0) + 1;
     state.gen[sectionId] = gen;
     function current() { return !signal.aborted && gen === state.gen[sectionId]; }
-    return readLive(url).then(function (data) {
+    const read = typeof url === 'function' ? url() : readLive(url);
+    return read.then(function (data) {
       if (!current()) return;
       WS.arrive(arriveKey, function () {
-        if (current()) setBody(sectionId, draw(data && typeof data === 'object' ? data : {}));
+        if (!current()) return;
+        setBody(sectionId, draw(data && typeof data === 'object' ? data : {}));
+        keepShape(sectionId);
       });
     }, function (err) {
       if (quiet(err) || !current()) return;
       WS.arrive(arriveKey, function () {
-        if (current()) setBody(sectionId, failed(function () { load(sectionId, arriveKey, url, draw); }));
+        if (!current()) return;
+        sourcesDown(sectionId, []);
+        setBody(sectionId, failed(function () { load(sectionId, arriveKey, url, draw); }));
       });
     });
+  }
+
+  /** A list that shows its first `shown`; the rest come with "Show all N",
+      and stay open across a redraw (state.open[key]). */
+  function more(list, shown, key, hook) {
+    const items = Array.prototype.slice.call(list.children).filter(function (li) { return !li.hasAttribute('aria-hidden'); });
+    if (items.length <= shown) return null;
+    if (!list.id) list.id = 'insList-' + key;
+    const all = 'Show all ' + items.length.toLocaleString();
+    const b = el('button', NEUTRAL + ' mt-3');
+    b.type = 'button';
+    b.setAttribute('aria-controls', list.id);
+    if (hook) b.setAttribute(hook, '');
+    function show() {
+      const open = state.open[key] === true;
+      // !hidden: a row that is a grid from WIDE (People) still goes.
+      items.forEach(function (li, i) { li.classList.toggle('!hidden', i >= shown && !open); });
+      b.setAttribute('aria-expanded', String(open));
+      b.textContent = open ? 'Show fewer' : all;
+    }
+    b.addEventListener('click', function () { state.open[key] = state.open[key] !== true; show(); }, { signal: signal });
+    show();
+    return b;
   }
 
   // ---- Right now ----
@@ -415,16 +577,27 @@ export async function mount(ctx) {
 
   function drawNow(data) {
     state.nowJSON = nowJSON(data);
+    sourcesDown('insNow', data.unavailable);
     const box = el('div', PANEL);
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
     const listening = Array.isArray(data.listening) ? data.listening.filter(Boolean) : [];
     const reading = Array.isArray(data.reading) ? data.reading.filter(Boolean) : [];
-    if (!listening.length && !reading.length) {
+    const many = listening.length + reading.length;
+    // How many, beside the heading: the number for the eye, the words for a screen reader.
+    const count = $('insNowCount');
+    clear(count);
+    count.classList.toggle('hidden', !many);
+    count.classList.toggle('inline-flex', !!many);
+    if (many) {
+      const n = el('span', '', many.toLocaleString());
+      n.setAttribute('aria-hidden', 'true');
+      count.appendChild(n);
+      count.appendChild(el('span', 'sr-only', people(many)));
+    }
+    if (!many) {
       box.appendChild(emptyLine('No one is listening or reading right now.'));
       return box;
     }
-    const list = el('ul', 'grid gap-2 sm:grid-cols-2');
+    const list = el('ul', 'grid gap-2 @[560px]:grid-cols-2 @[920px]:grid-cols-3');
     listening.forEach(function (item) { list.appendChild(nowItem(item, true)); });
     reading.forEach(function (item) { list.appendChild(nowItem(item, false)); });
     box.appendChild(list);
@@ -438,6 +611,7 @@ export async function mount(ctx) {
       const fresh = data && typeof data === 'object' ? data : {};
       if (signal.aborted || nowJSON(fresh) === state.nowJSON) return;
       setBody('insNow', drawNow(fresh));
+      keepShape('insNow');
     }, function (err) {
       if (!quiet(err) && window.console) console.info('Insights: Right now was not refreshed', err && err.message);
     });
@@ -514,9 +688,9 @@ export async function mount(ctx) {
     return b;
   }
 
-  /** "Checked 4 min ago · Check again", top right of the first block. */
-  function checkedLine(share, now) {
-    const p = el('p', 'flex flex-wrap items-center gap-1 ' + SMALL);
+  /** "Checked 4 min ago · Check again": top right of the first block, or under the strip's words. */
+  function checkedLine(share, now, cls) {
+    const p = el('p', 'flex flex-wrap items-center gap-1 ' + SMALL + (cls ? ' ' + cls : ''));
     const said = ago(share.checked_at, now);
     if (said) {
       p.appendChild(document.createTextNode('Checked ' + said));
@@ -544,8 +718,10 @@ export async function mount(ctx) {
     return a;
   }
 
-  /** The first block, from Plex's share list: who can't open audiobooks, or that everyone can. */
-  function accessHead(box, data, share, now) {
+  /** The first block, from Plex's share list: who can't open audiobooks, or
+      that everyone can. In the strip (all is well) the check line sits under
+      the words, the two counts beside them. */
+  function accessHead(box, data, share, now, strip) {
     if (data.section_configured !== true || share.state === 'off') {
       const off = el('div', 'min-w-0');
       off.setAttribute('data-ins-access-state', 'off');
@@ -564,10 +740,10 @@ export async function mount(ctx) {
       box.appendChild(down);
       return;
     }
-    const top = el('div', 'flex flex-wrap items-start justify-between gap-x-6 gap-y-2');
+    const top = el('div', strip ? 'min-w-0' : 'flex flex-wrap items-start justify-between gap-x-6 gap-y-2');
     const words = el('div', 'min-w-0');
     top.appendChild(words);
-    top.appendChild(checkedLine(share, now));
+    top.appendChild(checkedLine(share, now, strip ? 'mt-1' : ''));
     box.appendChild(top);
     if (share.state === 'no_library') {
       words.setAttribute('data-ins-access-state', 'no_library');
@@ -669,19 +845,41 @@ export async function mount(ctx) {
     return accessRow(p, [parts.length ? phrase(SMALL + ' tabular-nums', parts, now) : null]);
   }
 
+  /** Whether the answer asks for attention: Plex leaves someone without the
+      audiobook library, or the library is gone. Then the section leads the
+      page with its lists open; otherwise it is one quiet strip. */
+  function accessWide(data, share) {
+    if (data.section_configured !== true || share.state === 'off') return false;
+    if (share.state === 'no_library') return true;
+    if (share.state === 'unavailable' || typeof share.state !== 'string') return false;
+    return (Array.isArray(share.missing) ? share.missing : []).some(function (m) { return m && typeof m === 'object'; });
+  }
+
   function drawAccess(data) {
     const now = Date.now();
     const box = el('div', PANEL);
     const share = data.share && typeof data.share === 'object' ? data.share : {};
-    accessHead(box, data, share, now);
+    const wide = accessWide(data, share);
+    box.setAttribute('data-ins-access-layout', wide ? 'wide' : 'strip');
+    // The strip: the words on the left, the two counts on the right.
+    const words = wide ? box : el('div', 'min-w-0 flex-1 basis-[24rem]');
+    const folds = wide ? null : el('div', 'flex w-full flex-col gap-2 @[560px]:w-auto @[560px]:flex-row @[560px]:flex-wrap');
+    if (!wide) {
+      const strip = el('div', 'flex flex-wrap items-center justify-between gap-x-8 gap-y-4');
+      strip.appendChild(words);
+      strip.appendChild(folds);
+      box.appendChild(strip);
+    }
+    accessHead(words, data, share, now, !wide);
     // A failed "Check again" says so here; what was drawn stays. Screen
     // readers hear it from the section's own live line (#insAccessLive).
     const note = el('p', 'mt-2 empty:hidden ' + SMALL);
     note.setAttribute('data-ins-access-note', '');
-    box.appendChild(note);
+    words.appendChild(note);
 
-    const cols = el('div', 'mt-6 grid gap-x-8 gap-y-6 border-t border-frosted-blue/10 pt-6 lg:grid-cols-2');
+    const cols = el('div', 'mt-6 grid gap-x-8 gap-y-6 border-t border-frosted-blue/10 pt-6 @[920px]:grid-cols-2');
     const away = el('div', 'min-w-0');
+    away.id = 'insAccessAway';
     away.setAttribute('data-ins-access-refusals', '');
     away.appendChild(el('h3', H3, 'Turned away'));
     const refusals = (Array.isArray(data.refusals) ? data.refusals : []).filter(function (r) { return r && typeof r === 'object'; });
@@ -694,6 +892,7 @@ export async function mount(ctx) {
     cols.appendChild(away);
 
     const heard = el('div', 'min-w-0');
+    heard.id = 'insAccessHeard';
     heard.setAttribute('data-ins-access-listeners', '');
     heard.appendChild(el('h3', H3, 'Listened on the site'));
     const ls = data.listeners && typeof data.listeners === 'object' ? data.listeners : {};
@@ -712,8 +911,51 @@ export async function mount(ctx) {
     }
     cols.appendChild(heard);
     box.appendChild(cols);
+
+    if (!wide) {
+      // All is well: each list is behind its count, and opens under the strip.
+      const shown = function () {
+        const any = [away, heard].some(function (b) { return !b.classList.contains('hidden'); });
+        cols.classList.toggle('hidden', !any);
+      };
+      const fold = function (block, name, title, n, none) {
+        block.classList.add('hidden');
+        if (!n) {
+          const p = el('p', FOLD);
+          p.setAttribute('data-ins-access-fold', name);
+          p.appendChild(el('span', 'font-semibold', title));
+          p.appendChild(el('span', 'ml-auto text-frosted-blue/70', none));
+          folds.appendChild(p);
+          return;
+        }
+        const b = el('button', FOLD + ' pr-2 text-left transition-colors hover:bg-frosted-blue/10 ' + FOCUS);
+        b.type = 'button';
+        b.setAttribute('data-ins-access-fold', name);
+        b.setAttribute('aria-controls', block.id);
+        b.appendChild(el('span', 'font-semibold', title));
+        const tail = el('span', 'ml-auto inline-flex items-center gap-1 tabular-nums text-frosted-blue/70', people(n));
+        const chevron = icon('expand_more', 'text-xl');
+        tail.appendChild(chevron);
+        b.appendChild(tail);
+        const show = function () {
+          const open = state.open[name] === true;
+          block.classList.toggle('hidden', !open);
+          b.setAttribute('aria-expanded', String(open));
+          chevron.textContent = open ? 'expand_less' : 'expand_more';
+          shown();
+        };
+        b.addEventListener('click', function () { state.open[name] = state.open[name] !== true; show(); }, { signal: signal });
+        show();
+        folds.appendChild(b);
+      };
+      fold(away, 'refusals', 'Turned away', refusals.length, 'No one');
+      fold(heard, 'listeners', 'Listened on the site', many, 'No one yet');
+      shown();
+    }
+    placeAccess(wide);
     return box;
   }
+
 
   /** What a finished "Check again" found, in one short line for the live region. */
   function accessResult(body, share) {
@@ -773,6 +1015,7 @@ export async function mount(ctx) {
       const refocus = at === btn || ((!at || at === document.body) && !btn.isConnected);
       const body = drawAccess(answer);
       setBody('insAccess', body);
+      keepShape('insAccess');
       if (live) live.textContent = down ? AGAIN_FAILED : accessResult(body, share);
       const again = section.querySelector('[data-ins-access-check]');
       if (refocus && again) again.focus({ preventScroll: true });
@@ -784,7 +1027,7 @@ export async function mount(ctx) {
 
   // ---- People ----
 
-  /** Everyone, by name, in the person filters of the history and Top played.
+  /** Everyone, by name, in the person filters of the history and Most played.
       A filter whose person is no longer listed goes back to everyone. */
   function fillPeople(list) {
     const sorted = list.slice().sort(function (a, b) { return text(a.name).localeCompare(text(b.name)); });
@@ -803,63 +1046,6 @@ export async function mount(ctx) {
     });
   }
 
-  function drawPeople(data) {
-    const box = el('div', PANEL);
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
-    const people = (Array.isArray(data.people) ? data.people : []).filter(function (p) {
-      return p && typeof p.key === 'string';
-    });
-    fillPeople(people);
-    if (!people.length) {
-      box.appendChild(emptyLine('No one has listened or read yet.'));
-      return box;
-    }
-    const now = Date.now();
-    const list = el('ul', 'divide-y divide-frosted-blue/10');
-    people.forEach(function (p) {
-      const li = el('li', 'py-1');
-      const open = el('button', ROW);
-      open.type = 'button';
-      open.setAttribute('data-ins-person', p.key);
-      // Narrow: one stack. From lg: who, time listened and books in three columns.
-      const main = el('span', 'block min-w-0 flex-1 lg:grid lg:grid-cols-[minmax(0,15rem)_minmax(0,13rem)_minmax(0,1fr)] lg:gap-x-6');
-      const who = el('span', 'block min-w-0');
-      who.appendChild(el('span', 'block break-words text-[15px] font-semibold text-frosted-blue', text(p.name)));
-      const last = p.last_active ? 'Last active ' + ago(p.last_active, now) + (WHAT[p.last_what] ? ', ' + WHAT[p.last_what] : '')
-        : 'Not active yet';
-      who.appendChild(el('span', 'block ' + SMALL, last));
-      main.appendChild(who);
-      const plex = num(p.plex_ms_30d);
-      const listened = num(p.listened_ms_30d) + plex;
-      const kavita = num(p.kavita_ms_30d);
-      const spent = [listened ? duration(listened) + ' listened in 30 days' +
-        (plex ? ' (' + duration(plex) + ' in Plex apps, an estimate)' : '') : '',
-      kavita ? duration(kavita) + ' reading in 30 days, by Kavita’s count' : ''].filter(Boolean);
-      main.appendChild(el('span', 'block min-w-0 ' + SMALL, spent.join('. ')));
-      const current = Array.isArray(p.current) ? p.current.filter(Boolean) : [];
-      if (current.length) {
-        const books = el('span', 'mt-1 flex min-w-0 flex-wrap gap-x-4 gap-y-1 lg:mt-0');
-        current.forEach(function (c) {
-          const how = typeof c.percent === 'number' ? ' · ' + c.percent + '%' : (c.where === 'plex' ? ' · in a Plex app' : '');
-          const b = el('span', 'min-w-0 max-w-full break-words text-[13px] leading-5 text-frosted-blue/85', text(c.title));
-          if (how) b.appendChild(el('span', 'text-frosted-blue/60', how));
-          books.appendChild(b);
-        });
-        main.appendChild(books);
-      }
-      open.appendChild(main);
-      open.appendChild(icon('chevron_right', 'mt-0.5 text-xl text-frosted-blue/50'));
-      open.addEventListener('click', function () { openPerson(p.key, text(p.name), open); }, { signal: signal });
-      li.appendChild(open);
-      list.appendChild(li);
-    });
-    box.appendChild(list);
-    return box;
-  }
-
-  // ---- Top users ----
-
   function swatch(mark) {
     const s = el('span', 'inline-block size-2.5 shrink-0 rounded-sm ' + mark);
     s.setAttribute('aria-hidden', 'true');
@@ -868,126 +1054,171 @@ export async function mount(ctx) {
 
   /** Their plex.tv picture (served from this origin by the avatar route), over
       a letter circle that stays when there is none or it does not load. */
-  function avatar(p) {
-    const box = el('span', 'relative inline-flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-[24px] font-semibold text-frosted-blue ' + hue(p.key));
+  function avatar(key, name, pictured) {
+    const box = el('span', 'relative inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-[15px] font-semibold text-frosted-blue ' + hue(key));
     box.setAttribute('aria-hidden', 'true');
-    box.appendChild(el('span', '', (Array.from(text(p.name).trim())[0] || '?').toUpperCase()));
-    if (p.avatar === true) {
+    box.appendChild(el('span', '', initial(name)));
+    if (pictured === true) {
       const img = el('img', 'absolute inset-0 size-full object-cover');
       img.alt = '';
-      img.width = 56;
-      img.height = 56;
+      img.width = 36;
+      img.height = 36;
       img.loading = 'lazy';
       img.decoding = 'async';
       img.addEventListener('error', function () { img.remove(); }, { signal: signal });
-      img.src = API + 'avatar?key=' + encodeURIComponent(p.key);
+      img.src = API + 'avatar?key=' + encodeURIComponent(key);
       box.appendChild(img);
     }
     return box;
   }
 
-  /** One person's card: picture, sessions and time, the name band, then a row
-      a kind of time, each tinted more strongly the more of their time it holds. */
-  function userCard(p) {
-    // Four to a row from lg, as Plex shows them, never narrower than its rows need (288px):
-    // where four do not fit, the next one peeks in and the row scrolls.
-    const li = el('li', 'w-[min(82vw,288px)] shrink-0 snap-start lg:w-[max(288px,calc((100%-48px)/4))]');
-    const card = el('button', 'ws-frost flex h-full w-full flex-col overflow-hidden rounded-card border text-left ' + FOCUS);
-    card.type = 'button';
-    card.setAttribute('data-ins-user', p.key);
-    const head = el('span', 'flex items-center gap-4 px-4 pb-4 pt-5');
-    head.appendChild(avatar(p));
-    const figures = el('span', 'block min-w-0');
-    figures.appendChild(el('span', 'block text-[15px] tabular-nums text-frosted-blue/70', count(p.sessions, 'session')));
-    figures.appendChild(el('span', 'block text-[17px] font-semibold tabular-nums text-frosted-blue', total(p.total_ms)));
-    head.appendChild(figures);
-    card.appendChild(head);
-    card.appendChild(el('span', 'block truncate bg-background-dark/30 px-4 py-3 text-[15px] font-semibold text-frosted-blue', text(p.name)));
-    const most = KINDS.reduce(function (m, k) { return Math.max(m, num(p[k.field])); }, 0);
-    KINDS.forEach(function (k) {
-      const ms = num(p[k.field]);
-      const row = el('span', 'flex items-center justify-between gap-2 px-4 py-3 text-[14px] ' + k.tint);
-      row.setAttribute('data-ins-kind', k.media);
-      row.style.setProperty('--ins-a', most ? (ms / most).toFixed(2) : '0');
-      const name = el('span', 'inline-flex min-w-0 items-center gap-2 text-frosted-blue');
-      name.appendChild(swatch(k.mark));
-      name.appendChild(el('span', 'truncate', k.label));
-      if (k.estimate) name.appendChild(el('span', 'sr-only', ', an estimate'));
-      row.appendChild(name);
-      row.appendChild(el('span', 'shrink-0 tabular-nums text-frosted-blue/80', duration(ms)));
-      card.appendChild(row);
+  // A person's row. Narrow: one stack. From MID: who and what they are on
+  // beside their time. From WIDE: the columns of the table (the row takes the
+  // list's own columns, grid-cols-subgrid, so every row lines up with its head).
+  const PEOPLE_COLS = 'grid grid-cols-1 @[920px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1.15fr)_repeat(3,minmax(0,.62fr))_minmax(0,1.5fr)_20px] @[920px]:gap-x-6';
+  const PERSON = 'grid w-[calc(100%+1.5rem)] min-w-0 grid-cols-[minmax(0,1fr)_20px] gap-x-3 gap-y-2 rounded-xl px-3 py-3 -mx-3 text-left transition-colors hover:bg-frosted-blue/[0.07] ' +
+    '@[560px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_20px] @[560px]:gap-x-6 ' +
+    '@[920px]:col-span-full @[920px]:w-auto @[920px]:grid-cols-subgrid @[920px]:items-center ' + FOCUS;
+  const KIND = 'flex min-w-0 flex-col text-[13px] leading-5 tabular-nums @[920px]:block @[920px]:text-right @[920px]:text-[15px] @[920px]:leading-6';
+
+  /** Everyone, most time in the period first (top-users), then the people
+      with nothing in it; each with when they were last here and what they
+      are on (people). `data` is { people, top }: the two answers. */
+  function drawPeople(data) {
+    const box = el('div', PANEL);
+    const everyone = data.people && typeof data.people === 'object' ? data.people : {};
+    const top = data.top && typeof data.top === 'object' ? data.top : {};
+    sourcesDown('insPeople', [].concat(Array.isArray(everyone.unavailable) ? everyone.unavailable : [],
+      Array.isArray(top.unavailable) ? top.unavailable : []));
+    const known = (Array.isArray(everyone.people) ? everyone.people : []).filter(function (p) {
+      return p && typeof p.key === 'string';
     });
-    card.addEventListener('click', function () { openPerson(p.key, text(p.name), card); }, { signal: signal });
-    li.appendChild(card);
-    return li;
-  }
-
-  const pagers = Array.from(root.querySelectorAll('[data-ins-page]'));
-
-  /** The arrows page the cards; each says it has nowhere to go at an end
-      (aria-disabled, so a focused arrow keeps its focus). */
-  function showPagers() {
-    const row = $('insTopUsers').querySelector('[data-ins-scroller]');
-    pagers.forEach(function (b) {
-      const back = b.getAttribute('data-ins-page') === '-1';
-      const stuck = !row || (back ? row.scrollLeft <= 1 : row.scrollLeft + row.clientWidth >= row.scrollWidth - 1);
-      b.setAttribute('aria-disabled', String(stuck));
+    fillPeople(known);
+    const byKey = {};
+    known.forEach(function (p) { byKey[p.key] = p; });
+    const rows = [];
+    (Array.isArray(top.people) ? top.people : []).forEach(function (t) {
+      if (!t || typeof t.key !== 'string' || rows.some(function (r) { return r.key === t.key; })) return;
+      rows.push({ key: t.key, name: text(t.name) || text((byKey[t.key] || {}).name), time: t, who: byKey[t.key] || null });
     });
-  }
-
-  pagers.forEach(function (b) {
-    b.addEventListener('click', function () {
-      const row = $('insTopUsers').querySelector('[data-ins-scroller]');
-      if (!row || b.getAttribute('aria-disabled') === 'true' || typeof row.scrollBy !== 'function') return;
-      // scroll-behavior on the row (motion-safe) decides whether this glides.
-      row.scrollBy({ left: parseInt(b.getAttribute('data-ins-page'), 10) * Math.max(200, row.clientWidth - 48) });
-    }, { signal: signal });
-  });
-  window.addEventListener('resize', showPagers, { signal: signal });
-
-  function drawTopUsers(data) {
-    const box = el('div', 'mt-4');
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
-    const list = (Array.isArray(data.people) ? data.people : []).filter(function (p) { return p && typeof p.key === 'string'; });
-    if (!list.length) {
-      const empty = el('div', PANEL.replace('mt-4 ', ''));
-      empty.appendChild(emptyLine('No one listened or read ' + (SPAN_WORDS[state.topUsers] || 'in this period') + '.'));
-      box.appendChild(empty);
-      ctx.setTimeout(showPagers, 0);
+    known.forEach(function (p) {
+      if (!rows.some(function (r) { return r.key === p.key; })) rows.push({ key: p.key, name: text(p.name), time: null, who: p });
+    });
+    if (!rows.length) {
+      box.appendChild(emptyLine('No one has listened or read yet.'));
       return box;
     }
-    const row = el('ul', '-mx-1 flex snap-x snap-mandatory scroll-px-1 gap-4 overflow-x-auto px-1 pb-3 pt-1 custom-scrollbar motion-safe:scroll-smooth');
-    row.setAttribute('data-ins-scroller', '');
-    row.setAttribute('aria-label', 'Top users, most time first');
-    list.forEach(function (p) { row.appendChild(userCard(p)); });
-    row.addEventListener('scroll', showPagers, { signal: signal, passive: true });
-    // A card reached by Tab comes fully into the row: the browser leaves one
-    // that peeks in half hidden, so a clipped card is brought to the row's
-    // start, which is where the row snaps.
-    row.addEventListener('focusin', function (e) {
-      const card = e.target && e.target.closest ? e.target.closest('li') : null;
-      if (!card || typeof card.scrollIntoView !== 'function') return;
-      const a = card.getBoundingClientRect();
-      const r = row.getBoundingClientRect();
-      if (a.left < r.left || a.right > r.right) card.scrollIntoView({ block: 'nearest', inline: 'start' });
-    }, { signal: signal });
-    box.appendChild(row);
-    box.appendChild(el('p', 'mt-2 ' + SMALL, 'Plex app time is an estimate: each track counts at its length, or until the person’s next track when that came sooner. Ebook time is the reading Kavita measured. A session is a book on a day, or a day of reading.'));
-    ctx.setTimeout(showPagers, 0);
+    const now = Date.now();
+    const most = rows.reduce(function (m, r) { return Math.max(m, r.time ? num(r.time.total_ms) : 0); }, 0);
+    const list = el('ul', PEOPLE_COLS);
+    list.id = 'insPeopleList';
+
+    // The table's head, from WIDE only; each row says its own figures in words for a screen reader.
+    const head = el('li', 'hidden pb-2 text-[13px] leading-5 text-frosted-blue/70 @[920px]:col-span-full @[920px]:grid @[920px]:grid-cols-subgrid @[920px]:items-end');
+    head.setAttribute('aria-hidden', 'true');
+    head.setAttribute('data-ins-people-head', '');
+    head.appendChild(el('span', '', 'Person'));
+    head.appendChild(el('span', '', 'Time and sessions'));
+    KINDS.forEach(function (k) {
+      const name = el('span', 'inline-flex items-center justify-end gap-1.5');
+      name.appendChild(swatch(k.mark));
+      name.appendChild(el('span', '', k.short));
+      head.appendChild(name);
+    });
+    head.appendChild(el('span', '', 'Reading or listening to'));
+    head.appendChild(el('span', ''));
+    list.appendChild(head);
+
+    rows.forEach(function (r, i) {
+      // A rule between people; from WIDE also under the head.
+      const li = el('li', (i ? 'border-t' : '@[920px]:border-t') + ' border-frosted-blue/10 @[920px]:col-span-full @[920px]:grid @[920px]:grid-cols-subgrid');
+      const open = el('button', PERSON);
+      open.type = 'button';
+      open.setAttribute('data-ins-person', r.key);
+
+      const who = el('span', 'col-start-1 flex min-w-0 items-center gap-3 @[920px]:col-auto');
+      who.appendChild(avatar(r.key, r.name, !!r.time && r.time.avatar === true));
+      const named = el('span', 'block min-w-0 flex-1');
+      named.appendChild(el('span', 'block break-words text-[15px] font-semibold text-frosted-blue', r.name));
+      if (r.who) {
+        named.appendChild(el('span', 'block ' + SMALL, r.who.last_active
+          ? 'Last active ' + ago(r.who.last_active, now) + (WHAT[r.who.last_what] ? ', ' + WHAT[r.who.last_what] : '') : 'Not active yet'));
+      }
+      who.appendChild(named);
+      open.appendChild(who);
+
+      const time = el('span', 'col-start-1 block min-w-0 @[560px]:col-start-2 @[560px]:row-start-1 @[920px]:col-auto @[920px]:row-auto');
+      time.setAttribute('data-ins-time', '');
+      const all = r.time ? num(r.time.total_ms) : 0;
+      if (all) {
+        const figures = el('span', 'flex flex-wrap items-baseline gap-x-2');
+        figures.appendChild(el('span', 'text-[17px] font-semibold tabular-nums text-frosted-blue', total(all)));
+        figures.appendChild(el('span', SMALL + ' tabular-nums', count(r.time.sessions, 'session')));
+        time.appendChild(figures);
+        // Their time against the most anyone has, split into its three kinds.
+        const track = el('span', 'mt-1.5 flex h-2 overflow-hidden rounded-full bg-frosted-blue/[0.06]');
+        track.setAttribute('aria-hidden', 'true');
+        const fill = el('span', 'flex h-full min-w-1 gap-[2px]');
+        fill.style.width = Math.max(3, Math.round(all / most * 100)) + '%';
+        KINDS.forEach(function (k) {
+          const ms = num(r.time[k.field]);
+          if (!ms) return;
+          const part = el('span', 'block h-full min-w-[2px] basis-0 ' + k.mark);
+          part.style.flexGrow = String(ms);
+          fill.appendChild(part);
+        });
+        track.appendChild(fill);
+        time.appendChild(track);
+      } else {
+        time.appendChild(el('span', 'block ' + SMALL, 'Nothing ' + (SPAN_WORDS[state.period] || 'in this period')));
+      }
+      open.appendChild(time);
+
+      const kinds = el('span', 'col-start-1 grid grid-cols-3 gap-2 @[560px]:col-start-2 @[560px]:row-start-2 @[920px]:contents');
+      KINDS.forEach(function (k) {
+        const ms = r.time ? num(r.time[k.field]) : 0;
+        const cell = el('span', KIND + (ms ? ' text-frosted-blue' : ' text-frosted-blue/60'));
+        cell.setAttribute('data-ins-kind', k.media);
+        const name = el('span', 'inline-flex items-center gap-1.5 text-frosted-blue/70 @[920px]:sr-only');
+        name.appendChild(swatch(k.mark));
+        name.appendChild(el('span', '', k.short));
+        if (k.estimate) name.appendChild(el('span', 'sr-only', ', an estimate'));
+        cell.appendChild(name);
+        cell.appendChild(el('span', '', duration(ms)));
+        kinds.appendChild(cell);
+      });
+      open.appendChild(kinds);
+
+      const on = el('span', 'col-start-1 flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 @[560px]:row-start-2 @[920px]:col-auto @[920px]:row-auto');
+      const current = r.who && Array.isArray(r.who.current) ? r.who.current.filter(Boolean) : [];
+      current.forEach(function (c) {
+        const how = typeof c.percent === 'number' ? ' · ' + c.percent + '%' : (c.where === 'plex' ? ' · in a Plex app' : '');
+        const b = el('span', 'min-w-0 max-w-full break-words text-[13px] leading-5 text-frosted-blue/85', text(c.title));
+        if (how) b.appendChild(el('span', 'text-frosted-blue/60', how));
+        on.appendChild(b);
+      });
+      open.appendChild(on);
+      open.appendChild(icon('chevron_right', 'col-start-2 row-start-1 self-center text-xl text-frosted-blue/50 ' +
+        '@[560px]:col-start-3 @[560px]:row-span-2 @[920px]:col-auto @[920px]:row-auto @[920px]:row-span-1'));
+      open.addEventListener('click', function () { openPerson(r.key, r.name, open); }, { signal: signal });
+      li.appendChild(open);
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    const rest = more(list, step() === 'narrow' ? PEOPLE_SHOWN_NARROW : PEOPLE_SHOWN, 'people', 'data-ins-people-more');
+    if (rest) box.appendChild(rest);
+    box.appendChild(el('p', 'mt-4 ' + SMALL, 'Plex app time is an estimate: each track counts at its length, or until the person’s next track when that came sooner. Ebook time is the reading Kavita measured. A session is a book on a day, or a day of reading.'));
     return box;
   }
 
   // ---- Listening and reading history ----
 
-  /** The history in Plex's shape: a stacked bar a day, week or month on an
-      axis of time, the legend and the period's totals under it. The media
-      filter only redraws what was read (state.history.data). */
+  /** The history: a stacked bar a day, week or month on an axis of time, the
+      legend and the period's totals under it as one block. The media filter
+      only redraws what was read (state.history.data). */
   function historyBody(data) {
-    const box = el('div', PANEL);
+    const box = el('div', 'flex h-full flex-col');
     box.setAttribute('data-ins-history', '');
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
     const unit = text(data.bucket);
     const buckets = Array.isArray(data.buckets) ? data.buckets.filter(Boolean) : [];
     const kinds = KINDS.filter(function (k) { return state.history.media === 'all' || k.media === state.history.media; });
@@ -995,13 +1226,14 @@ export async function mount(ctx) {
     const most = buckets.reduce(function (m, b) { return Math.max(m, sum(b)); }, 0);
     const ebookShown = kinds.some(function (k) { return k.media === 'ebook'; });
     if (!most) {
-      box.appendChild(el('p', MUTED, 'Nothing ' + (SPAN_WORDS[state.history.period] || 'in this period') + '.'));
+      box.appendChild(el('p', MUTED, 'Nothing ' + (SPAN_WORDS[state.period] || 'in this period') + '.'));
       if (ebookShown && data.reading === false) box.appendChild(el('p', SMALL + ' mt-1', 'Ebook time shows here once reading in Kavita is recorded.'));
       return box;
     }
     const s = scale(most);
     const top = s[0];
-    const plot = el('div', 'relative h-56 sm:h-64');
+    // The plot takes what the card has: its neighbours decide the card's height from WIDE.
+    const plot = el('div', 'relative min-h-56 flex-1 sm:min-h-64');
     for (let v = 0; v <= top; v += s[1]) {
       const line = el('div', 'absolute inset-x-0 h-0');
       line.setAttribute('aria-hidden', 'true');
@@ -1034,22 +1266,41 @@ export async function mount(ctx) {
     box.appendChild(plot);
     box.appendChild(names);
 
-    const foot = el('div', 'mt-5 flex flex-wrap items-start justify-between gap-x-8 gap-y-2 ' + SMALL);
-    const key = el('ul', 'flex flex-wrap gap-x-5 gap-y-1');
+    // The legend and the period's totals are one block: each kind's mark, name
+    // and time under one bar split by their share, then all of it together.
+    const totals = data.totals && typeof data.totals === 'object' ? data.totals : {};
+    const foot = el('div', 'mt-5');
+    const split = el('div', 'flex h-3 gap-[2px] overflow-hidden rounded-full');
+    split.setAttribute('aria-hidden', 'true');
+    split.setAttribute('data-ins-split', '');
+    const key = el('ul', 'mt-3 space-y-1');
     key.setAttribute('data-ins-legend', '');
+    let all = 0;
     kinds.forEach(function (k) {
-      const item = el('li', 'inline-flex items-center gap-1.5');
-      item.appendChild(swatch(k.mark));
-      item.appendChild(el('span', '', k.label + (k.estimate ? ', an estimate' : '')));
+      const ms = num(totals[k.field]);
+      all += ms;
+      if (ms) {
+        const part = el('span', 'block h-full min-w-[2px] basis-0 ' + k.mark);
+        part.style.flexGrow = String(ms);
+        split.appendChild(part);
+      }
+      const item = el('li', 'flex items-baseline gap-2');
+      const mark = swatch(k.mark);
+      mark.classList.add('self-center');
+      item.appendChild(mark);
+      item.appendChild(el('span', 'min-w-0 ' + SMALL, k.label + (k.estimate ? ', an estimate' : '')));
+      item.appendChild(el('span', 'ml-auto shrink-0 text-[15px] font-semibold tabular-nums text-frosted-blue', duration(ms)));
       key.appendChild(item);
     });
+    if (all) foot.appendChild(split);
     foot.appendChild(key);
-    const totals = data.totals && typeof data.totals === 'object' ? data.totals : {};
-    const sums = el('p', 'flex flex-wrap gap-x-4 gap-y-1 tabular-nums');
-    sums.setAttribute('data-ins-totals-line', '');
-    sums.appendChild(el('span', 'font-semibold text-frosted-blue/85', 'Totals'));
-    kinds.forEach(function (k) { sums.appendChild(el('span', '', k.short + ' ' + duration(totals[k.field]))); });
-    foot.appendChild(sums);
+    if (kinds.length > 1) {
+      const sums = el('p', 'mt-1 flex items-baseline justify-between gap-4 border-t border-frosted-blue/10 pt-1');
+      sums.setAttribute('data-ins-totals-line', '');
+      sums.appendChild(el('span', SMALL, 'All together'));
+      sums.appendChild(el('span', 'text-[15px] font-semibold tabular-nums text-frosted-blue', total(all)));
+      foot.appendChild(sums);
+    }
     box.appendChild(foot);
     const notes = [unit === 'week' ? 'Each bar is a week, Monday first, in your time zone.'
       : unit === 'day' ? 'Each bar is a day, in your time zone.' : 'Each bar is a month, in your time zone.'];
@@ -1059,11 +1310,12 @@ export async function mount(ctx) {
   }
 
   function drawHistory(data) {
+    sourcesDown('insHistory', data.unavailable);
     state.history.data = data;
     return historyBody(data);
   }
 
-  // ---- Top played ----
+  // ---- Most played ----
 
   /** A cover (or, for an author, a round stand-in) beside a row; the book icon
       stays when there is no cover or it does not load. */
@@ -1087,12 +1339,13 @@ export async function mount(ctx) {
     return box;
   }
 
+
   /** One ranked row: a button that opens the book when it is a library book, else plain. */
   function playedRow(title, lines, art, bookId) {
     const li = el('li', 'min-w-0');
     const isBook = typeof bookId === 'number';
-    const holder = el(isBook ? 'button' : 'div', 'flex w-full min-w-0 items-center gap-3 px-4 py-2.5 text-left' +
-      (isBook ? ' transition-colors hover:bg-frosted-blue/[0.07] ' + FOCUS_IN : ''));
+    const holder = el(isBook ? 'button' : 'div', 'flex min-w-0 items-center gap-3 py-2 text-left' +
+      (isBook ? ' -mx-2 w-[calc(100%+1rem)] rounded-[10px] px-2 transition-colors hover:bg-frosted-blue/[0.07] ' + FOCUS_IN : ' w-full'));
     holder.appendChild(art);
     const words = el('span', 'block min-w-0 flex-1');
     words.appendChild(el('span', 'line-clamp-2 break-words text-[15px] font-semibold leading-5 text-frosted-blue', title));
@@ -1109,70 +1362,104 @@ export async function mount(ctx) {
     return li;
   }
 
-  /** A column: its top item's cover blurred behind its name, then its rows. */
-  function playedColumn(title, kind, items, row) {
-    const col = el('section', 'ws-frost min-w-0 overflow-hidden rounded-card border');
-    col.setAttribute('data-ins-played', kind);
-    const banner = el('div', 'relative flex h-24 items-center justify-center overflow-hidden');
-    const art = items.length ? coverOf(items[0].cover_url) : '';
-    if (art) {
-      const img = el('img', 'ins-banner-art absolute inset-0 size-full object-cover');
-      img.alt = '';
-      img.setAttribute('aria-hidden', 'true');
-      img.width = 300;
-      img.height = 96;
-      img.decoding = 'async';
-      img.addEventListener('error', function () { img.remove(); }, { signal: signal });
-      img.src = art;
-      banner.appendChild(img);
-      banner.appendChild(el('span', 'ins-banner-dim absolute inset-0'));
-    } else {
-      banner.classList.add('bg-frosted-blue/[0.06]');
-    }
-    banner.appendChild(el('h3', 'relative text-xl font-bold text-frosted-blue', title));
-    col.appendChild(banner);
-    if (!items.length) {
-      col.appendChild(el('p', MUTED + ' px-4 py-4', 'Nothing in this period.'));
-      return col;
-    }
-    const list = el('ol', 'divide-y divide-frosted-blue/10');
-    items.forEach(function (item) { list.appendChild(row(item)); });
-    col.appendChild(list);
-    return col;
-  }
-
   function playsAndReads(item) {
     return [num(item.plays) ? count(item.plays, 'play') : '', num(item.reads) ? count(item.reads, 'read') : '']
       .filter(Boolean).join(', ');
   }
 
+  /** Most played: four lists. Side by side from WIDE, two a row from MID; on a
+      phone one at a time, chosen from a row of four (state.played.list). Each
+      shows its top PLAYED_SHOWN until "Show all" opens the four together, so
+      they stay level. */
   function drawTopPlayed(data) {
-    const box = el('div', 'mt-4');
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
+    sourcesDown('insTopPlayed', data.unavailable);
+    const box = el('div', '');
     const list = function (rows, field) {
       return (Array.isArray(rows) ? rows : []).filter(function (r) { return r && text(r[field]); });
     };
     const audio = list(data.audiobooks, 'title');
-    const grid = el('div', 'grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4');
-    grid.appendChild(playedColumn('Audiobooks', 'audiobooks', audio, function (b) {
-      return playedRow(text(b.title), [count(b.plays, 'play') + (num(b.listened_ms) ? ', ' + duration(b.listened_ms) : ''),
-        count(b.people, 'user')], thumb(b.cover_url), b.book_id);
-    }));
-    grid.appendChild(playedColumn('Ebooks', 'ebooks', list(data.ebooks, 'title'), function (b) {
-      return playedRow(text(b.title), [count(b.reads, 'read'), num(b.finished).toLocaleString() + ' finished'],
-        thumb(b.cover_url), b.book_id);
-    }));
-    grid.appendChild(playedColumn('Authors', 'authors', list(data.authors, 'name'), function (a) {
-      return playedRow(text(a.name), [playsAndReads(a), count(a.people, 'user')], thumb('', true), null);
-    }));
-    grid.appendChild(playedColumn('Series', 'series', list(data.series, 'name'), function (a) {
-      return playedRow(text(a.name), [playsAndReads(a), count(a.people, 'user')], thumb(a.cover_url), null);
-    }));
+    const cols = [
+      ['audiobooks', 'Audiobooks', audio.map(function (b) {
+        return playedRow(text(b.title), [count(b.plays, 'play') + (num(b.listened_ms) ? ', ' + duration(b.listened_ms) : ''),
+          count(b.people, 'user')], thumb(b.cover_url), b.book_id);
+      })],
+      ['ebooks', 'Ebooks', list(data.ebooks, 'title').map(function (b) {
+        return playedRow(text(b.title), [count(b.reads, 'read'), num(b.finished).toLocaleString() + ' finished'],
+          thumb(b.cover_url), b.book_id);
+      })],
+      ['authors', 'Authors', list(data.authors, 'name').map(function (a) {
+        return playedRow(text(a.name), [playsAndReads(a), count(a.people, 'user')], thumb('', true), null);
+      })],
+      ['series', 'Series', list(data.series, 'name').map(function (a) {
+        return playedRow(text(a.name), [playsAndReads(a), count(a.people, 'user')], thumb(a.cover_url), null);
+      })]
+    ];
+    if (!cols.some(function (c) { return c[0] === state.played.list; })) state.played.list = 'audiobooks';
+
+    const pick = el('div', 'mb-2 flex gap-1 rounded-[12px] border border-frosted-blue/15 p-1 @[560px]:hidden');
+    pick.setAttribute('role', 'group');
+    pick.setAttribute('aria-label', 'Most played: which list');
+    pick.setAttribute('data-ins-played-pick', '');
+    const grid = el('div', 'grid grid-cols-1 @[560px]:grid-cols-2 @[560px]:gap-8 @[920px]:grid-cols-4 @[920px]:gap-0');
+    const sections = [];
+    const buttons = [];
+    function show() {
+      cols.forEach(function (c, i) {
+        const on = c[0] === state.played.list;
+        // Below MID only the chosen list shows; from MID all four do.
+        sections[i].classList.toggle('hidden', !on);
+        sections[i].classList.toggle('@[560px]:block', !on);
+        buttons[i].setAttribute('aria-pressed', String(on));
+      });
+    }
+    const lists = [];
+    cols.forEach(function (c) {
+      const col = el('section', 'min-w-0 @[920px]:border-l @[920px]:border-frosted-blue/10 @[920px]:px-6 @[920px]:first:border-l-0 @[920px]:first:pl-0 @[920px]:last:pr-0');
+      col.id = 'insPlayed-' + c[0];
+      col.setAttribute('data-ins-played', c[0]);
+      col.setAttribute('aria-label', c[1]);
+      col.appendChild(el('h3', 'mb-2 hidden text-[17px] font-semibold text-frosted-blue @[560px]:block', c[1]));
+      if (c[2].length) {
+        const ol = el('ol', 'divide-y divide-frosted-blue/10');
+        c[2].forEach(function (row) { ol.appendChild(row); });
+        lists.push(ol);
+        col.appendChild(ol);
+      } else {
+        col.appendChild(el('p', MUTED + ' py-1', 'Nothing in this period.'));
+      }
+      sections.push(col);
+      grid.appendChild(col);
+      const b = el('button', SEG, c[1]);
+      b.type = 'button';
+      b.setAttribute('aria-controls', col.id);
+      b.addEventListener('click', function () { state.played.list = c[0]; show(); }, { signal: signal });
+      buttons.push(b);
+      pick.appendChild(b);
+    });
+    show();
+    box.appendChild(pick);
     box.appendChild(grid);
+
+    const longest = lists.reduce(function (m, ol) { return Math.max(m, ol.children.length); }, 0);
+    if (longest > PLAYED_SHOWN) {
+      const rest = el('button', NEUTRAL + ' mt-3');
+      rest.type = 'button';
+      rest.setAttribute('data-ins-played-more', '');
+      const fold = function () {
+        const open = state.open.played === true;
+        lists.forEach(function (ol) {
+          Array.prototype.forEach.call(ol.children, function (li, i) { li.classList.toggle('hidden', i >= PLAYED_SHOWN && !open); });
+        });
+        rest.setAttribute('aria-expanded', String(open));
+        rest.textContent = open ? 'Show fewer' : 'Show all';
+      };
+      rest.addEventListener('click', function () { state.open.played = state.open.played !== true; fold(); }, { signal: signal });
+      fold();
+      box.appendChild(rest);
+    }
     const words = ['A play is one person listening to a book on a day; a read is one person reading an ebook in the period.'];
     if (audio.some(function (b) { return num(b.plex_ms); })) words.push('Times include listening in Plex apps, which is an estimate.');
-    box.appendChild(el('p', 'mt-3 ' + SMALL, words.join(' ')));
+    box.appendChild(el('p', 'mt-4 ' + SMALL, words.join(' ')));
     return box;
   }
 
@@ -1403,7 +1690,7 @@ export async function mount(ctx) {
     openDetail(name, withZone(API + 'person?key=' + encodeURIComponent(key)), drawPerson, opener);
   }
 
-  // ---- Charts and lists shared by Trends, Books and Habits ----
+  // ---- Charts and lists shared by the blocks ----
 
   /** A bar chart over time: its tallest value on the dashed top edge, a bar a
       bucket (each said in words), the first and last bucket under it. */
@@ -1458,57 +1745,103 @@ export async function mount(ctx) {
     return li;
   }
 
-  // ---- Trends ----
+  // ---- Active people and pages read ----
 
-  /** Pages read and active people a week. Hours listened is the history
-      above (its own period), and the top books, authors and series are Top played. */
+  /** Active people a week and pages read, two cards: stacked beside the
+      history from WIDE, side by side from MID. Hours listened is the history
+      (the same period), and the top books, authors and series are Most played. */
   function drawTrends(data) {
-    const box = el('div', PANEL);
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
+    sourcesDown('insTrends', data.unavailable);
+    const box = el('div', 'grid h-full grid-cols-1 gap-4 @[560px]:grid-cols-2 @[920px]:grid-cols-1 @[920px]:gap-6');
     const unit = text(data.bucket);
     const buckets = Array.isArray(data.buckets) ? data.buckets.filter(Boolean) : [];
     const tracking = data.tracking || {};
-    const grid = el('div', 'grid gap-8 lg:grid-cols-2 lg:gap-10');
+    // Each card's bars take the room its neighbour leaves it.
+    const BARS = 'min-h-24 flex-1 basis-24';
+    const active = Array.isArray(data.active) ? data.active.filter(Boolean) : [];
+    const who = barChart('data-ins-active', 'Active people each week', active, 'week', [['people', 'bg-frosted-blue/70']], function (w) {
+      return 'Week of ' + dayLabel(w.week) + ': ' + people(w.people);
+    }, people, BARS);
+    who.className = CARD + ' flex flex-col';
+    box.appendChild(who);
     if (!buckets.length || buckets.every(function (b) { return b.pages === null || b.pages === undefined; })) {
-      const pages = el('section', 'min-w-0');
+      const pages = el('section', CARD);
       pages.setAttribute('data-ins-pages', '');
       pages.appendChild(el('h3', H3, 'Pages read'));
       pages.appendChild(emptyLine('Pages read show here once reading in Kavita is recorded.', tracking.reading));
-      grid.appendChild(pages);
+      box.appendChild(pages);
     } else {
       const pages = barChart('data-ins-pages', 'Pages read', buckets, unit, [['pages', 'bg-media-book']], function (b) {
         return bucketLabel(b.start, unit) + ': ' + num(b.pages).toLocaleString() + ' pages';
-      }, function (most) { return most.toLocaleString() + ' pages'; }, 'h-32');
+      }, function (most) { return most.toLocaleString() + ' pages'; }, BARS);
+      pages.className = CARD + ' flex flex-col';
       pages.appendChild(el('p', 'mt-1 ' + SMALL, 'By Kavita’s count; across days without a read, an estimate.'));
-      grid.appendChild(pages);
+      box.appendChild(pages);
     }
-    const active = Array.isArray(data.active) ? data.active.filter(Boolean) : [];
-    grid.appendChild(barChart('data-ins-active', 'Active people each week', active, 'week', [['people', 'bg-frosted-blue/70']], function (w) {
-      return 'Week of ' + dayLabel(w.week) + ': ' + people(w.people);
-    }, people, 'h-32'));
-    box.appendChild(grid);
     return box;
   }
 
-  // ---- Books ----
+  // ---- Books: abandoned, finish rate, never opened, requested then read ----
 
+  /** The books a request led to, in the tab that Habits' answer fills: it is
+      read with Time of day (habits), so it says so while that loads or when
+      it failed, and Try again reads both. */
+  function fillRequested(into, counter) {
+    const pane = into || root.querySelector('[data-ins-requested]');
+    if (!pane) return;
+    clear(pane);
+    const tab = counter || root.querySelector('#insBooksTab-requested [data-ins-tab-count]');
+    if (tab) tab.textContent = '';
+    if (state.habits.status === 'failed') {
+      const box = failed(function () { busy('insHeat'); loadHeat(); });
+      box.classList.remove('mt-4');
+      pane.appendChild(box);
+      return;
+    }
+    if (state.habits.status !== 'ok') {
+      const wait = el('div', 'skel h-24 rounded-inner');
+      wait.setAttribute('aria-hidden', 'true');
+      pane.appendChild(wait);
+      return;
+    }
+    const data = state.habits.data;
+    const req = data.requested && typeof data.requested === 'object' ? data.requested : {};
+    const items = Array.isArray(req.items) ? req.items.filter(Boolean) : [];
+    if (tab) tab.textContent = num(req.total).toLocaleString();
+    if (!num(req.total)) {
+      pane.appendChild(emptyLine('No book requests in this period.', (data.tracking || {}).requests));
+      return;
+    }
+    pane.appendChild(el('p', SMALL, num(req.read) + ' of ' + num(req.total) +
+      (num(req.total) === 1 ? ' requested book was' : ' requested books were') +
+      ' started by the person who asked (matched by title).'));
+    const list = el('ul', 'mt-2 ' + TWO);
+    items.forEach(function (r) {
+      const how = r.book_id === null || r.book_id === undefined ? 'not in the library yet'
+        : (r.started_at ? 'started ' + dayLabel(r.started_at) : 'not started');
+      list.appendChild(bookItem(r.book_id, text(r.title), text(r.name) + ' · asked ' + dayLabel(r.requested_at) + ' · ' + how));
+    });
+    pane.appendChild(list);
+    const rest = more(list, LIST_SHOWN, 'requested');
+    if (rest) pane.appendChild(rest);
+  }
+
+  /** Four lists, one at a time (tabs, docs/ui-kit.md): each tab says how many
+      it holds, so a list with nothing in it costs no room. The arrows, Home
+      and End move between tabs; the chosen one stays across a redraw. */
   function drawBooks(data) {
-    const box = el('div', PANEL);
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
+    sourcesDown('insBooks', data.unavailable);
+    const box = el('div', '');
     const now = Date.now();
-    const cols = el('div', 'grid gap-8 lg:grid-cols-2 lg:gap-x-10');
 
-    const gone = el('section', 'min-w-0');
+    const gone = el('div', '');
     gone.setAttribute('data-ins-abandoned', '');
-    gone.appendChild(el('h3', H3, 'Abandoned'));
-    gone.appendChild(el('p', SMALL, 'Unfinished and untouched for 30 days or more.'));
+    gone.appendChild(el('p', SMALL, 'Unfinished and untouched for 30 days or more, whatever the period.'));
     const abandoned = Array.isArray(data.abandoned) ? data.abandoned.filter(Boolean) : [];
     if (!abandoned.length) {
       gone.appendChild(el('p', MUTED + ' mt-2', 'Nothing abandoned.'));
     } else {
-      const list = el('ul', 'mt-2 divide-y divide-frosted-blue/10');
+      const list = el('ul', 'mt-2 ' + TWO);
       abandoned.forEach(function (a) {
         const bits = [text(a.name)];
         if (typeof a.percent === 'number') bits.push(a.percent + '%');
@@ -1518,18 +1851,18 @@ export async function mount(ctx) {
         list.appendChild(bookItem(a.book_id, text(a.title), bits.join(' · ')));
       });
       gone.appendChild(list);
+      const rest = more(list, LIST_SHOWN, 'abandoned');
+      if (rest) gone.appendChild(rest);
     }
-    cols.appendChild(gone);
 
-    const fin = el('section', 'min-w-0');
+    const fin = el('div', '');
     fin.setAttribute('data-ins-finish', '');
-    fin.appendChild(el('h3', H3, 'Finish rate'));
     fin.appendChild(el('p', SMALL, 'Books two or more people started in this period.'));
     const finish = Array.isArray(data.finish) ? data.finish.filter(Boolean) : [];
     if (!finish.length) {
       fin.appendChild(el('p', MUTED + ' mt-2', 'No book has two starters in this period.'));
     } else {
-      const list = el('ul', 'mt-2 divide-y divide-frosted-blue/10');
+      const list = el('ul', 'mt-2 ' + TWO);
       finish.forEach(function (f) {
         let words = num(f.started) + ' started' + fromPlex(f.started_plex) + ' · ' + num(f.finished) + ' finished · ' + num(f.rate) + '%';
         if (f.drop_off && text(f.drop_off.chapter)) {
@@ -1538,64 +1871,105 @@ export async function mount(ctx) {
         list.appendChild(bookItem(f.book_id, text(f.title), words));
       });
       fin.appendChild(list);
+      const rest = more(list, LIST_SHOWN, 'finish');
+      if (rest) fin.appendChild(rest);
     }
-    cols.appendChild(fin);
-    box.appendChild(cols);
 
-    // Never opened: the whole library, not the period, so it says so, under a rule
-    // of its own; the newest NEVER_SHOWN show until the rest are asked for.
-    const never = el('section', 'mt-8 border-t border-frosted-blue/10 pt-6');
+    // Never opened: the whole library, not the period, so it says so; the
+    // newest NEVER_SHOWN show until the rest are asked for.
+    const never = el('div', '');
     never.setAttribute('data-ins-never', '');
-    never.appendChild(el('h3', H3, 'Never opened'));
     const nv = data.never_opened && typeof data.never_opened === 'object' ? data.never_opened : {};
-    const count = num(nv.count);
+    const unopened = num(nv.count);
     never.appendChild(el('p', SMALL, 'Books in the library that nobody has played or opened yet, on the site, in Plex apps or in the reader. ' +
       'Over all time, not only the period above.'));
     const items = Array.isArray(nv.items) ? nv.items.filter(Boolean) : [];
-    if (!count) {
+    if (!unopened) {
       never.appendChild(el('p', MUTED + ' mt-2', 'Every book has been opened at least once.'));
     } else {
-      const said = count.toLocaleString() + (count === 1 ? ' book, ' : ' books, ') + 'newest first' +
-        (count > items.length ? '. The newest ' + items.length.toLocaleString() + ' are listed.' : '.');
+      const said = unopened.toLocaleString() + (unopened === 1 ? ' book, ' : ' books, ') + 'newest first' +
+        (unopened > items.length ? '. The newest ' + items.length.toLocaleString() + ' are listed.' : '.');
       const sum = el('p', 'mt-1 ' + SMALL, said);
       sum.setAttribute('data-ins-never-count', '');
       never.appendChild(sum);
     }
     if (items.length) {
-      const list = el('ul', 'mt-2 grid divide-y divide-frosted-blue/10 lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0');
+      const list = el('ul', 'mt-2 ' + TWO);
       list.id = 'insNeverList';
-      items.forEach(function (b, i) {
-        const li = bookItem(b.book_id, text(b.title), [text(b.author), b.added_at ? 'added ' + dayLabel(b.added_at) : '']
-          .filter(Boolean).join(' · '));
-        if (i >= NEVER_SHOWN) li.classList.add('hidden');
-        list.appendChild(li);
+      items.forEach(function (b) {
+        list.appendChild(bookItem(b.book_id, text(b.title), [text(b.author), b.added_at ? 'added ' + dayLabel(b.added_at) : '']
+          .filter(Boolean).join(' · ')));
       });
       never.appendChild(list);
-      if (items.length > NEVER_SHOWN) {
-        const more = el('button', NEUTRAL + ' mt-3', 'Show all ' + items.length.toLocaleString());
-        more.type = 'button';
-        more.setAttribute('aria-expanded', 'false');
-        more.setAttribute('aria-controls', list.id);
-        more.setAttribute('data-ins-never-more', '');
-        more.addEventListener('click', function () {
-          const open = more.getAttribute('aria-expanded') !== 'true';
-          Array.prototype.slice.call(list.children, NEVER_SHOWN).forEach(function (li) { li.classList.toggle('hidden', !open); });
-          more.setAttribute('aria-expanded', String(open));
-          more.textContent = open ? 'Show fewer' : 'Show all ' + items.length.toLocaleString();
-        }, { signal: signal });
-        never.appendChild(more);
-      }
+      const rest = more(list, NEVER_SHOWN, 'never', 'data-ins-never-more');
+      if (rest) never.appendChild(rest);
     }
-    box.appendChild(never);
+
+    const asked = el('div', '');
+    asked.setAttribute('data-ins-requested', '');
+
+    const tabs = [
+      ['abandoned', 'Abandoned', abandoned.length.toLocaleString(), gone],
+      ['finish', 'Finish rate', finish.length.toLocaleString(), fin],
+      ['never', 'Never opened', unopened.toLocaleString(), never],
+      ['requested', 'Requested then read', '', asked]
+    ];
+    if (!tabs.some(function (t) { return t[0] === state.booksTab; })) state.booksTab = 'abandoned';
+    const bar = el('div', 'flex w-fit max-w-full gap-1 overflow-x-auto rounded-[12px] border border-frosted-blue/15 p-1 [scrollbar-width:none]');
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', 'How books are doing');
+    const buttons = [];
+    // how: 'draw' (as the block is built), 'click' or 'key' (which also moves the focus).
+    function choose(id, how) {
+      state.booksTab = id;
+      tabs.forEach(function (t, i) {
+        const on = t[0] === id;
+        buttons[i].setAttribute('aria-selected', String(on));
+        buttons[i].tabIndex = on ? 0 : -1;
+        t[3].classList.toggle('hidden', !on);
+        if (!on || how === 'draw') return;
+        if (how === 'key') buttons[i].focus();
+        // On a phone the row of tabs scrolls sideways: the chosen one comes fully into it.
+        if (typeof buttons[i].scrollIntoView === 'function') buttons[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    }
+    tabs.forEach(function (t, i) {
+      const b = el('button', TAB);
+      b.type = 'button';
+      b.id = 'insBooksTab-' + t[0];
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-controls', 'insBooksPane-' + t[0]);
+      b.appendChild(el('span', '', t[1]));
+      const n = el('span', 'font-normal tabular-nums text-frosted-blue/70 empty:hidden', t[2]);
+      n.setAttribute('data-ins-tab-count', '');
+      b.appendChild(n);
+      b.addEventListener('click', function () { choose(t[0], 'click'); }, { signal: signal });
+      b.addEventListener('keydown', function (e) {
+        const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
+        if (to === null || e.altKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        choose(tabs[(to + tabs.length) % tabs.length][0], 'key');
+      }, { signal: signal });
+      buttons.push(b);
+      bar.appendChild(b);
+      t[3].id = 'insBooksPane-' + t[0];
+      t[3].setAttribute('role', 'tabpanel');
+      t[3].setAttribute('aria-labelledby', b.id);
+      t[3].classList.add('mt-4');
+    });
+    box.appendChild(bar);
+    tabs.forEach(function (t) { box.appendChild(t[3]); });
+    choose(state.booksTab, 'draw');
+    // The fourth tab is Habits' answer, as far as it has come.
+    fillRequested(asked, buttons[3].querySelector('[data-ins-tab-count]'));
     return box;
   }
 
-  // ---- Habits ----
+  // ---- Time of day ----
 
   function heatmap(rows) {
-    const section = el('section', 'mt-8');
+    const section = el('div', '');
     section.setAttribute('data-ins-heatmap', '');
-    section.appendChild(el('h3', H3, 'Time of day'));
     const grid = DAYS.map(function (_d, i) {
       const row = Array.isArray(rows) && Array.isArray(rows[i]) ? rows[i] : [];
       const hours = [];
@@ -1611,7 +1985,7 @@ export async function mount(ctx) {
     line.setAttribute('data-ins-busiest', '');
     section.appendChild(line);
     if (!busiest) return section;
-    const wrap = el('div', 'mt-3 max-w-full lg:max-w-[880px]');
+    const wrap = el('div', 'mt-3 max-w-full');
     const table = el('table', 'w-full table-fixed border-separate border-spacing-[2px]');
     table.appendChild(el('caption', 'sr-only', 'Listening by day and hour, in your time zone. The Plex app part is an estimate.'));
     const head = el('thead', '');
@@ -1659,60 +2033,12 @@ export async function mount(ctx) {
     return section;
   }
 
-  function drawHabits(data) {
-    const box = el('div', PANEL);
-    const lines = unavailableLines(data.unavailable);
-    if (lines) box.appendChild(lines);
-    const split = data.split && typeof data.split === 'object' ? data.split : {};
-    const web = num(split.web_ms);
-    const plex = num(split.plex_ms);
-    const both = el('section', 'lg:max-w-[880px]');
-    both.setAttribute('data-ins-split', '');
-    both.appendChild(el('h3', H3, 'Web player and Plex apps'));
-    if (!web && !plex) {
-      both.appendChild(el('p', MUTED + ' mt-1', 'No listening in this period.'));
-    } else {
-      // The web player solid, the Plex estimate hatched after a 2px gap.
-      const track = el('div', 'mt-3 flex h-3 gap-[2px] overflow-hidden rounded-full');
-      track.setAttribute('aria-hidden', 'true');
-      if (web) {
-        const a = el('span', 'block h-full bg-frosted-blue');
-        a.style.width = Math.round(web / (web + plex) * 100) + '%';
-        track.appendChild(a);
-      }
-      if (plex) track.appendChild(el('span', 'block h-full flex-1 ' + EST));
-      both.appendChild(track);
-      both.appendChild(el('p', 'mt-2 ' + SMALL, 'Web player ' + duration(web) + ' · Plex apps ' + duration(plex) + ' (an estimate)'));
-    }
-    if (num(split.kavita_ms)) {
-      const read = el('p', 'mt-1 ' + SMALL, 'Reading ebooks in the same period: ' + duration(split.kavita_ms) + ', by Kavita’s count.');
-      read.setAttribute('data-ins-kavita', '');
-      both.appendChild(read);
-    }
-    box.appendChild(both);
-    box.appendChild(heatmap(data.heatmap));
-
-    const asked = el('section', 'mt-8');
-    asked.setAttribute('data-ins-requested', '');
-    asked.appendChild(el('h3', H3, 'Requested then read'));
-    const req = data.requested && typeof data.requested === 'object' ? data.requested : {};
-    const items = Array.isArray(req.items) ? req.items.filter(Boolean) : [];
-    if (!num(req.total)) {
-      asked.appendChild(emptyLine('No book requests in this period.', (data.tracking || {}).requests));
-    } else {
-      asked.appendChild(el('p', SMALL, num(req.read) + ' of ' + num(req.total) +
-        (num(req.total) === 1 ? ' requested book was' : ' requested books were') +
-        ' started by the person who asked (matched by title).'));
-      const list = el('ul', 'mt-2 grid divide-y divide-frosted-blue/10 lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0');
-      items.forEach(function (r) {
-        const how = r.book_id === null || r.book_id === undefined ? 'not in the library yet'
-          : (r.started_at ? 'started ' + dayLabel(r.started_at) : 'not started');
-        list.appendChild(bookItem(r.book_id, text(r.title), text(r.name) + ' · asked ' + dayLabel(r.requested_at) + ' · ' + how));
-      });
-      asked.appendChild(list);
-    }
-    box.appendChild(asked);
-    return box;
+  /** Time of day (habits). The same answer fills Books' fourth tab. */
+  function drawHeat(data) {
+    sourcesDown('insHeat', data.unavailable);
+    state.habits = { status: 'ok', data: data };
+    fillRequested();
+    return heatmap(data.heatmap);
   }
 
   // ---- One book ----
@@ -1770,7 +2096,7 @@ export async function mount(ctx) {
     openDetail(title, API + 'book/' + encodeURIComponent(String(bookId)), drawBook, opener);
   }
 
-  // ---- The period ----
+  // ---- The period, and what follows it ----
 
   function showPeriod() {
     root.querySelectorAll('[data-period]').forEach(function (b) {
@@ -1778,13 +2104,71 @@ export async function mount(ctx) {
     });
   }
 
+  function whose(person) { return person ? '&person=' + encodeURIComponent(person) : ''; }
+  function busy(id) { $(id).setAttribute('aria-busy', 'true'); }
+  function period() { return encodeURIComponent(state.period); }
+
+  /** Everyone, read once a visit: it does not follow the period. A failed read is asked again. */
+  function everyone() {
+    if (!state.people) {
+      const read = readLive(API + 'people');
+      state.people = read;
+      read.catch(function () { if (state.people === read) state.people = null; });
+    }
+    return state.people;
+  }
+
+  function loadPeople() {
+    return load('insPeople', 'ins-people', function () {
+      return Promise.all([everyone(), readKept(withZone(API + 'top-users?period=' + period()))]).then(function (both) {
+        return { people: both[0], top: both[1] };
+      });
+    }, drawPeople);
+  }
+
+  function loadHistory() {
+    state.history.data = null;
+    const url = withZone(API + 'history?period=' + period() + whose(state.history.person));
+    return load('insHistory', 'ins-history', function () { return readKept(url); }, drawHistory);
+  }
+
+  function loadTrends() {
+    const url = withZone(API + 'trends?period=' + period());
+    return load('insTrends', 'ins-trends', function () { return readKept(url); }, drawTrends);
+  }
+
+  function loadHeat() {
+    const url = withZone(API + 'habits?period=' + period());
+    state.habits = { status: 'loading', data: null };
+    fillRequested();
+    return load('insHeat', 'ins-heat', function () {
+      return readKept(url).then(null, function (err) {
+        if (!quiet(err)) {
+          state.habits = { status: 'failed', data: null };
+          fillRequested();
+        }
+        throw err;
+      });
+    }, drawHeat);
+  }
+
+  function loadPlayed() {
+    const url = withZone(API + 'top-played?period=' + period() + whose(state.played.person));
+    return load('insTopPlayed', 'ins-top-played', function () { return readKept(url); }, drawTopPlayed);
+  }
+
+  function loadBooks() {
+    const url = API + 'books?period=' + period();
+    return load('insBooks', 'ins-books', function () { return readKept(url); }, drawBooks);
+  }
+
+  const FOLLOWS = ['insPeople', 'insHistory', 'insTrends', 'insHeat', 'insTopPlayed', 'insBooks'];
+
+  /** Everything under the period bar. Right now, Audiobook access and the
+      list of everyone do not follow the period and are never asked again
+      for it; an answer already kept for this period is not asked for either. */
   function loadPeriodSections() {
-    const p = encodeURIComponent(state.period);
-    return Promise.all([
-      load('insTrends', 'ins-trends', withZone(API + 'trends?period=' + p), drawTrends),
-      load('insBooks', 'ins-books', API + 'books?period=' + p, drawBooks),
-      load('insHabits', 'ins-habits', withZone(API + 'habits?period=' + p), drawHabits)
-    ]);
+    return Promise.all([loadPeople(), loadHistory(), loadTrends(), loadHeat(), loadPlayed(), loadBooks()]);
   }
 
   root.querySelectorAll('[data-period]').forEach(function (b) {
@@ -1794,30 +2178,27 @@ export async function mount(ctx) {
       state.period = p;
       storePeriod(p);
       showPeriod();
-      ['insTrends', 'insBooks', 'insHabits'].forEach(function (id) { $(id).setAttribute('aria-busy', 'true'); });
+      FOLLOWS.forEach(busy);
       loadPeriodSections();
     }, { signal: signal });
   });
   showPeriod();
 
-  // ---- Top users, history and Top played: their own filters ----
-
-  function whose(person) { return person ? '&person=' + encodeURIComponent(person) : ''; }
-
-  function loadTopUsers() {
-    return load('insTopUsers', 'ins-top-users', withZone(API + 'top-users?period=' + encodeURIComponent(state.topUsers)), drawTopUsers);
-  }
-
-  function loadHistory() {
-    state.history.data = null;
-    return load('insHistory', 'ins-history', withZone(API + 'history?period=' + encodeURIComponent(state.history.period) +
-      whose(state.history.person)), drawHistory);
-  }
-
-  function loadPlayed() {
-    return load('insTopPlayed', 'ins-top-played', withZone(API + 'top-played?period=' + encodeURIComponent(state.played.period) +
-      whose(state.played.person)), drawTopPlayed);
-  }
+  // Focus is never left under the period bar (it stays at the top while the
+  // page scrolls): a control that takes focus behind it is scrolled clear.
+  root.addEventListener('focusin', function (e) {
+    const bar = $('insPeriodBar');
+    const at = e.target;
+    if (!bar || !at || bar.contains(at) || dialog.contains(at) || typeof at.getBoundingClientRect !== 'function') return;
+    const b = bar.getBoundingClientRect();
+    const r = at.getBoundingClientRect();
+    if (!r.height || r.top >= b.bottom || r.bottom <= b.top) return;
+    const by = r.top - b.bottom - 8;
+    const box = bar.closest('[data-ins-scroll]');
+    const scrolls = box && box.scrollHeight > box.clientHeight && typeof box.scrollBy === 'function';
+    if (scrolls) box.scrollBy(0, by);
+    else if (typeof window.scrollBy === 'function') window.scrollBy(0, by);
+  }, { signal: signal });
 
   // ---- The filters: a button that opens a list of its choices ----
 
@@ -2053,23 +2434,15 @@ export async function mount(ctx) {
     }
   }
 
-  function busy(id) { $(id).setAttribute('aria-busy', 'true'); }
-
-  // Each choice is checked again before it is used: a period or a media from its list, a person by the shape of a key.
+  // Each choice is checked again before it is used: a media from its list, a person by the shape of a key.
   function oneOf(allowed, v, fallback) { return allowed.indexOf(v) === -1 ? fallback : v; }
   function personKey(v) { return /^[0-9a-f]{24}$/.test(v) ? v : ''; }
-  filter('insTopUsersPeriod', SPAN_CHOICES, function (v) { state.topUsers = oneOf(SPANS, v, '7d'); },
-    function () { busy('insTopUsers'); loadTopUsers(); });
-  filter('insHistoryPeriod', SPAN_CHOICES, function (v) { state.history.period = oneOf(SPANS, v, '30d'); },
-    function () { busy('insHistory'); loadHistory(); });
   filter('insHistoryPerson', EVERYONE, function (v) { state.history.person = personKey(v); },
     function () { busy('insHistory'); loadHistory(); });
   // What the history shows is drawn again from what was read; nothing is asked for.
   filter('insHistoryMedia', MEDIA_CHOICES, function (v) { state.history.media = oneOf(MEDIA, v, 'all'); }, function () {
     if (state.history.data) setBody('insHistory', historyBody(state.history.data));
   });
-  filter('insTopPlayedPeriod', SPAN_CHOICES, function (v) { state.played.period = oneOf(SPANS, v, '30d'); },
-    function () { busy('insTopPlayed'); loadPlayed(); });
   filter('insTopPlayedPerson', EVERYONE, function (v) { state.played.person = personKey(v); },
     function () { busy('insTopPlayed'); loadPlayed(); });
 
@@ -2078,10 +2451,6 @@ export async function mount(ctx) {
   const first = Promise.all([
     load('insNow', 'ins-now', API + 'now', drawNow),
     load('insAccess', 'ins-access', API + 'audiobook-access', drawAccess),
-    loadTopUsers(),
-    loadHistory(),
-    loadPlayed(),
-    load('insPeople', 'ins-people', API + 'people', drawPeople),
     loadPeriodSections()
   ]);
   ctx.poll(function () {

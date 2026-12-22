@@ -22,25 +22,16 @@
   .ins-est { background: repeating-linear-gradient(135deg, rgb(var(--color-text) / .62) 0 2px, rgb(var(--color-text) / .2) 2px 5px); }
   /* The scrim behind the detail dialog: the theme's own (theme.css .ws-scrim). */
   #insDetail::backdrop { background-color: rgb(var(--color-background) / .7); }
-  /* Top users, history and Top played follow Plex's own dashboard, in this
-     site's palette. Each kind of time keeps one look everywhere it is a mark:
-     audiobooks on the site in the text colour (.ins-site), Plex apps hatched
-     (.ins-est, an estimate), ebooks in the book colour (theme.css
-     .bg-media-book). A top user's rows are tinted the same way, stronger for
-     more time (--ins-a, 0 to 1, set by pages/insights.js). */
+  /* Each kind of time keeps one look everywhere it is a mark: audiobooks on
+     the site in the text colour (.ins-site), Plex apps hatched (.ins-est, an
+     estimate), ebooks in the book colour (theme.css .bg-media-book). */
   .ins-site { background-color: rgb(var(--color-text)); }
-  .ins-tint-site, .ins-tint-plex { background-color: rgb(var(--color-text) / calc(.03 + .16 * var(--ins-a, 0))); }
-  .ins-tint-ebook { background-color: rgb(var(--color-media-book) / calc(.03 + .2 * var(--ins-a, 0))); }
   /* Letter circles for people without a plex.tv picture: palette hues, one per person. */
   .ins-hue-0 { background-color: rgb(var(--color-media-movie) / .3); }
   .ins-hue-1 { background-color: rgb(var(--color-media-tv) / .26); }
   .ins-hue-2 { background-color: rgb(var(--color-media-book) / .28); }
   .ins-hue-3 { background-color: rgb(var(--color-accent) / .55); }
   .ins-hue-4 { background-color: rgb(var(--color-secondary) / .6); }
-  /* Top played: each column's banner is its top item's cover, blurred and
-     dimmed under the column's name. */
-  .ins-banner-art { filter: blur(10px) saturate(1.15); transform: scale(1.2); }
-  .ins-banner-dim { background: linear-gradient(rgb(var(--color-background) / .45), rgb(var(--color-background) / .7)); }
 </style>
 </head>
 <body class="bg-background-dark text-frosted-blue min-h-screen flex flex-col lg:flex-row lg:overflow-hidden">
@@ -50,146 +41,103 @@
 <!-- ws:header -->
 <!-- Insights, for admins only (pages/insights.js): each section's body arrives in one write over its skeleton. -->
 <div id="wsPage" data-ws-module="/static/js/pages/insights.js?v=1" class="flex-1 flex flex-col min-h-0 lg:overflow-hidden [color-scheme:dark]">
-<div class="flex-1 lg:overflow-y-auto p-4 lg:p-8 custom-scrollbar">
+<div data-ins-scroll class="flex-1 lg:overflow-y-auto p-4 lg:p-8 custom-scrollbar">
 <div class="max-w-[1200px] w-full mx-auto min-w-0">
 <!-- ws:event-log -->
 
   <h1 class="text-[24px] sm:text-[32px] font-extrabold leading-[1.1] tracking-[-0.02em] text-frosted-blue">Insights</h1>
   <p class="mt-2 text-[15px] leading-6 text-frosted-blue/70">Reading and listening across everyone. Only admins can see this page.</p>
 
-  <section id="insNow" data-arrive="ins-now" aria-labelledby="insNowTitle" aria-busy="true" class="mt-10">
-    <h2 id="insNowTitle" class="text-xl font-bold leading-snug text-frosted-blue">Right now</h2>
-    <div data-ins-body aria-hidden="true" class="mt-4 grid gap-2 sm:grid-cols-2">
-      <div class="skel h-20 rounded-card"></div><div class="skel h-20 rounded-card"></div>
-    </div>
+  <!-- One grid for the page (pages/insights.js): its width, not the window's,
+       decides the columns (@container), so the sidebar never squeezes it. -->
+  <div class="@container">
+  <!-- A source that could not be read (Plex, Kavita) is said once, here, for
+       the whole page. Empty, it takes no room. -->
+  <div id="insNotices" class="mt-4 space-y-1 empty:hidden"></div>
+
+  <!-- What is happening now, and whether audiobooks need attention. Neither
+       follows the period. When Plex leaves someone without the audiobook
+       library the access section is moved above Right now (pages/insights.js). -->
+  <div id="insTop" class="mt-8 flex flex-col gap-8">
+  <section id="insNow" data-arrive="ins-now" aria-labelledby="insNowTitle" aria-busy="true">
+    <h2 id="insNowTitle" class="flex items-center gap-2 text-xl font-bold leading-snug text-frosted-blue">Right now <span id="insNowCount" class="hidden h-6 items-center rounded-full bg-frosted-blue/10 px-2 text-[13px] font-semibold tabular-nums"></span></h2>
+    <div data-ins-body aria-hidden="true" class="mt-4"><div class="skel h-14 rounded-card sm:h-[72px]"></div></div>
   </section>
 
   <!-- Audiobook access: who Plex hasn't given the audiobook library, who the
-       site turned away, who has listened on the site. The skeleton is the
-       problem state's own markup with its words tinted (.skel-text), names
-       folded and each list at its 3 people, so the body lands in its box. -->
-  <section id="insAccess" data-arrive="ins-access" aria-labelledby="insAccessTitle" aria-busy="true" class="mt-12">
+       site turned away, who has listened on the site. Healthy, it is one
+       quiet strip; the skeleton takes the height it had last time. -->
+  <section id="insAccess" data-arrive="ins-access" aria-labelledby="insAccessTitle" aria-busy="true">
     <h2 id="insAccessTitle" class="text-xl font-bold leading-snug text-frosted-blue">Audiobook access</h2>
-    <div data-ins-body aria-hidden="true" class="ws-frost mt-4 rounded-card border p-4 sm:p-6">
-      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div class="min-w-0">
-          <p class="flex items-start gap-2 text-[17px] font-semibold"><span class="ws-light skel mt-2"></span><span class="skel-text">2 of 9 people on your Plex can’t open audiobooks</span></p>
-          <p class="mt-1 max-w-[65ch] text-[15px] leading-6"><span class="skel-text">Plex hasn’t given them the audiobook library, so the site turns them away when they press play. In Plex, add the library for each of them under Manage Library Access, then check again.</span></p>
-          <p class="mt-1 text-[13px] leading-5"><span class="skel-text">Plex didn’t say for 1 more person.</span></p>
-        </div>
-        <p class="flex flex-wrap items-center gap-1 text-[13px] leading-5"><span class="skel-text">Checked 4 min ago</span><span class="inline-flex min-h-6 items-center px-1 font-semibold"><span class="skel-text">Check again</span></span></p>
-      </div>
-      <span class="mt-2 -ml-2 inline-flex h-10 items-center gap-1 px-2 text-[15px] font-semibold"><span class="skel-text">Show who</span><span class="skel size-5 !rounded-full"></span></span>
-      <div class="mt-6 grid gap-x-8 gap-y-6 border-t border-frosted-blue/10 pt-6 lg:grid-cols-2">
-        <div class="min-w-0">
-          <p class="text-[17px] font-semibold"><span class="skel-text">Turned away</span></p>
-          <p class="text-[13px] leading-5"><span class="skel-text">People the site stopped when they pressed play.</span></p>
-          <div class="mt-2 divide-y divide-frosted-blue/10">
-            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Leo</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 12 Nov, last 17 Dec, 9 times</span></p></div></div>
-            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Ruth</span></p><p class="text-[13px] leading-5"><span class="skel-text">Once, on 2 Dec</span></p></div></div>
-            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Tomas</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 12 Nov, last 18 Nov, 3 times</span></p><p class="mt-1 text-[13px] leading-5"><span class="skel-text">Can listen now, since 20 Dec</span></p></div></div>
-          </div>
-        </div>
-        <div class="min-w-0">
-          <p class="text-[17px] font-semibold"><span class="skel-text">Listened on the site</span></p>
-          <p class="text-[13px] leading-5"><span class="skel-text">5 people have played an audiobook in the web player.</span></p>
-          <div class="mt-2 divide-y divide-frosted-blue/10">
-            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Hana</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 3 Oct, last 20 Dec</span></p></div></div>
-            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Mira</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 21 Oct, last 19 Dec</span></p></div></div>
-            <div class="flex items-start gap-3 py-3"><span class="skel size-9 shrink-0 !rounded-full"></span><div class="min-w-0 flex-1"><p class="text-[15px] font-semibold"><span class="skel-text">Tomas</span></p><p class="text-[13px] leading-5"><span class="skel-text">First 20 Dec, last 20 Dec</span></p></div></div>
-          </div>
-          <span class="skel mt-2 inline-flex h-10 items-center border border-transparent px-4 text-[15px] font-semibold text-transparent">Show all 5</span>
-        </div>
-      </div>
-    </div>
+    <div data-ins-body aria-hidden="true" class="mt-4"><div class="skel h-[245px] rounded-card @[560px]:h-[188px] @[920px]:h-[132px]"></div></div>
     <!-- What a "Check again" found, read out. Outside the body, which is
          redrawn, so screen readers always have it to announce from. -->
     <p id="insAccessLive" role="status" class="sr-only"></p>
   </section>
+  </div>
 
-  <!-- Top users, as Plex's dashboard draws them: a card a person, most time
-       first, in a row that scrolls sideways (the arrows page through it). -->
-  <section id="insTopUsers" data-arrive="ins-top-users" aria-labelledby="insTopUsersTitle" aria-busy="true" class="mt-12">
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <h2 id="insTopUsersTitle" class="text-xl font-bold leading-snug text-frosted-blue">Top users</h2>
-      <div class="flex items-center gap-1">
-        <span id="insTopUsersPeriodLabel" class="sr-only">Top users: period</span>
-        <button id="insTopUsersPeriod" type="button" data-ins-filter="top-users-period" data-value="7d" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="insTopUsersPeriodLabel insTopUsersPeriodValue" class="inline-flex h-10 min-w-0 items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="insTopUsersPeriodValue" class="truncate">Last 7 days</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
-        <button type="button" data-ins-page="-1" aria-label="Show earlier people" aria-controls="insTopUsers" aria-disabled="true" class="ws-lift inline-flex size-9 items-center justify-center rounded-btn text-frosted-blue hover:bg-frosted-blue/[0.07] aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
-          <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
-        </button>
-        <button type="button" data-ins-page="1" aria-label="Show more people" aria-controls="insTopUsers" aria-disabled="true" class="ws-lift inline-flex size-9 items-center justify-center rounded-btn text-frosted-blue hover:bg-frosted-blue/[0.07] aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
-          <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
-        </button>
-      </div>
+  <!-- The period for everything under it; remembered in this browser
+       (pages/insights.js). It stays in reach while the page scrolls. -->
+  <div id="insPeriodBar" class="sticky top-14 z-30 -mx-4 mt-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-frosted-blue/10 bg-background-dark/85 px-4 py-3 backdrop-blur-md lg:-top-8 lg:-mx-8 lg:px-8">
+    <p id="insPeriodLabel" class="hidden text-[15px] font-semibold text-frosted-blue/85 @[560px]:block">Period</p>
+    <div id="insPeriod" role="group" aria-labelledby="insPeriodLabel" class="flex w-full gap-1 rounded-[12px] border border-frosted-blue/15 p-1 @[560px]:inline-flex @[560px]:w-auto">
+      <button type="button" data-period="7d" aria-pressed="false" class="ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue @[560px]:flex-none @[560px]:px-3 @[560px]:text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">7 days</button>
+      <button type="button" data-period="30d" aria-pressed="true" class="ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue @[560px]:flex-none @[560px]:px-3 @[560px]:text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">30 days</button>
+      <button type="button" data-period="90d" aria-pressed="false" class="ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue @[560px]:flex-none @[560px]:px-3 @[560px]:text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">90 days</button>
+      <button type="button" data-period="1y" aria-pressed="false" class="ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue @[560px]:flex-none @[560px]:px-3 @[560px]:text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">1 year</button>
+      <button type="button" data-period="all" aria-pressed="false" class="ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue @[560px]:flex-none @[560px]:px-3 @[560px]:text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">All time</button>
     </div>
-    <div data-ins-body aria-hidden="true" class="mt-4 flex gap-4 overflow-hidden">
-      <div class="skel h-[312px] w-[min(82vw,288px)] shrink-0 rounded-card lg:w-[max(288px,calc((100%-48px)/4))]"></div><div class="skel h-[312px] w-[min(82vw,288px)] shrink-0 rounded-card lg:w-[max(288px,calc((100%-48px)/4))]"></div><div class="skel h-[312px] w-[min(82vw,288px)] shrink-0 rounded-card lg:w-[max(288px,calc((100%-48px)/4))]"></div><div class="skel h-[312px] w-[min(82vw,288px)] shrink-0 rounded-card lg:w-[max(288px,calc((100%-48px)/4))]"></div>
-    </div>
+    <p class="ml-auto hidden text-[13px] leading-5 text-frosted-blue/70 @[920px]:block">People, listening and books below all follow this.</p>
+  </div>
+
+  <!-- People: everyone, most time in the period first. A table from 920px of
+       page width, a stack a person below. -->
+  <section id="insPeople" data-arrive="ins-people" aria-labelledby="insPeopleTitle" aria-busy="true" class="mt-8 @[920px]:mt-10">
+    <h2 id="insPeopleTitle" class="text-xl font-bold leading-snug text-frosted-blue">People</h2>
+    <div data-ins-body aria-hidden="true" class="mt-4"><div class="skel h-[480px] rounded-card"></div></div>
   </section>
 
-  <section id="insHistory" data-arrive="ins-history" aria-labelledby="insHistoryTitle" aria-busy="true" class="mt-12">
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <h2 id="insHistoryTitle" class="text-xl font-bold leading-snug text-frosted-blue">Listening and reading history</h2>
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
+  <h2 id="insListenTitle" class="mt-10 text-xl font-bold leading-snug text-frosted-blue @[920px]:mt-12">Listening and reading</h2>
+  <div class="mt-4 grid grid-cols-1 gap-4 @[920px]:grid-cols-12 @[920px]:gap-6">
+    <section id="insHistory" data-arrive="ins-history" aria-labelledby="insHistoryTitle" aria-busy="true" class="ws-frost rounded-card border p-4 sm:p-6 flex min-w-0 flex-col @[920px]:col-span-8">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h3 id="insHistoryTitle" class="text-[17px] font-semibold text-frosted-blue">Time listening and reading</h3>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
         <span id="insHistoryMediaLabel" class="sr-only">History: media</span>
         <button id="insHistoryMedia" type="button" data-ins-filter="history-media" data-value="all" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="insHistoryMediaLabel insHistoryMediaValue" class="inline-flex h-10 min-w-0 items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="insHistoryMediaValue" class="truncate">All media</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
         <span id="insHistoryPersonLabel" class="sr-only">History: person</span>
         <button id="insHistoryPerson" type="button" data-ins-filter="history-person" data-value="" data-ins-people aria-haspopup="listbox" aria-expanded="false" aria-labelledby="insHistoryPersonLabel insHistoryPersonValue" class="inline-flex h-10 min-w-0 max-w-[14rem] items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="insHistoryPersonValue" class="truncate">All users</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
-        <span id="insHistoryPeriodLabel" class="sr-only">History: period</span>
-        <button id="insHistoryPeriod" type="button" data-ins-filter="history-period" data-value="30d" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="insHistoryPeriodLabel insHistoryPeriodValue" class="inline-flex h-10 min-w-0 items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="insHistoryPeriodValue" class="truncate">Last 30 days</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
+        </div>
       </div>
-    </div>
-    <div data-ins-body aria-hidden="true" class="mt-4"><div class="skel h-[360px] rounded-card"></div></div>
-  </section>
-
-  <section id="insTopPlayed" data-arrive="ins-top-played" aria-labelledby="insTopPlayedTitle" aria-busy="true" class="mt-12">
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <h2 id="insTopPlayedTitle" class="text-xl font-bold leading-snug text-frosted-blue">Top played</h2>
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <span id="insTopPlayedPersonLabel" class="sr-only">Top played: person</span>
-        <button id="insTopPlayedPerson" type="button" data-ins-filter="top-played-person" data-value="" data-ins-people aria-haspopup="listbox" aria-expanded="false" aria-labelledby="insTopPlayedPersonLabel insTopPlayedPersonValue" class="inline-flex h-10 min-w-0 max-w-[14rem] items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="insTopPlayedPersonValue" class="truncate">All users</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
-        <span id="insTopPlayedPeriodLabel" class="sr-only">Top played: period</span>
-        <button id="insTopPlayedPeriod" type="button" data-ins-filter="top-played-period" data-value="30d" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="insTopPlayedPeriodLabel insTopPlayedPeriodValue" class="inline-flex h-10 min-w-0 items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="insTopPlayedPeriodValue" class="truncate">Last 30 days</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
+      <div data-ins-body aria-hidden="true" class="flex-1"><div class="skel h-full min-h-[449px] rounded-inner sm:min-h-[461px]"></div></div>
+    </section>
+    <section id="insTrends" data-arrive="ins-trends" aria-label="Active people and pages read" aria-busy="true" class="min-w-0 @[920px]:col-span-4">
+      <div data-ins-body aria-hidden="true" class="grid h-full grid-cols-1 gap-4 @[560px]:grid-cols-2 @[920px]:grid-cols-1 @[920px]:gap-6">
+        <div class="skel h-[241px] rounded-card @[560px]:h-[280px] @[920px]:h-[271px]"></div><div class="skel h-[241px] rounded-card @[560px]:h-[280px] @[920px]:h-[271px]"></div>
       </div>
-    </div>
-    <div data-ins-body aria-hidden="true" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <div class="skel h-96 rounded-card"></div><div class="skel h-96 rounded-card"></div><div class="skel h-96 rounded-card"></div><div class="skel h-96 rounded-card"></div>
-    </div>
-  </section>
-
-  <section id="insPeople" data-arrive="ins-people" aria-labelledby="insPeopleTitle" aria-busy="true" class="mt-12">
-    <h2 id="insPeopleTitle" class="text-xl font-bold leading-snug text-frosted-blue">People</h2>
-    <div data-ins-body aria-hidden="true" class="mt-4 space-y-3">
-      <div class="skel h-16 rounded-card"></div><div class="skel h-16 rounded-card"></div><div class="skel h-16 rounded-card"></div>
-    </div>
-  </section>
-
-  <!-- The period for Trends, Books and Habits; remembered in this browser (pages/insights.js). -->
-  <div id="insPeriodBar" class="mt-12 flex flex-wrap items-center gap-3">
-    <p id="insPeriodLabel" class="text-[15px] font-semibold text-frosted-blue/85">Period for Trends, Books and Habits</p>
-    <div id="insPeriod" role="group" aria-labelledby="insPeriodLabel" class="inline-flex flex-wrap gap-1 rounded-[12px] border border-frosted-blue/15 p-1">
-      <button type="button" data-period="30d" aria-pressed="false" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">30 days</button>
-      <button type="button" data-period="90d" aria-pressed="true" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">90 days</button>
-      <button type="button" data-period="1y" aria-pressed="false" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">1 year</button>
-      <button type="button" data-period="all" aria-pressed="false" class="ws-lift h-9 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">All time</button>
-    </div>
+    </section>
+    <section id="insHeat" data-arrive="ins-heat" aria-labelledby="insHeatTitle" aria-busy="true" class="ws-frost rounded-card border p-4 sm:p-6 min-w-0 @[920px]:col-span-12">
+      <h3 id="insHeatTitle" class="text-[17px] font-semibold text-frosted-blue">Time of day</h3>
+      <div data-ins-body aria-hidden="true" class="mt-1"><div class="skel h-[266px] rounded-inner sm:h-[238px]"></div></div>
+    </section>
   </div>
 
-  <section id="insTrends" data-arrive="ins-trends" aria-labelledby="insTrendsTitle" aria-busy="true" class="mt-8">
-    <h2 id="insTrendsTitle" class="text-xl font-bold leading-snug text-frosted-blue">Trends</h2>
-    <div data-ins-body aria-hidden="true" class="mt-4 space-y-4"><div class="skel h-40 rounded-xl"></div><div class="skel h-24 rounded-xl"></div></div>
-  </section>
-
-  <section id="insBooks" data-arrive="ins-books" aria-labelledby="insBooksTitle" aria-busy="true" class="mt-12">
-    <h2 id="insBooksTitle" class="text-xl font-bold leading-snug text-frosted-blue">Books</h2>
-    <div data-ins-body aria-hidden="true" class="mt-4 space-y-3"><div class="skel h-16 rounded-xl"></div><div class="skel h-16 rounded-xl"></div><div class="skel h-16 rounded-xl"></div></div>
-  </section>
-
-  <section id="insHabits" data-arrive="ins-habits" aria-labelledby="insHabitsTitle" aria-busy="true" class="mt-12">
-    <h2 id="insHabitsTitle" class="text-xl font-bold leading-snug text-frosted-blue">Habits</h2>
-    <div data-ins-body aria-hidden="true" class="mt-4 space-y-4"><div class="skel h-10 rounded-xl"></div><div class="skel h-48 rounded-xl"></div></div>
-  </section>
+  <h2 id="insBooksTitle" class="mt-10 text-xl font-bold leading-snug text-frosted-blue @[920px]:mt-12">Books</h2>
+  <div class="mt-4 grid grid-cols-1 gap-4 @[920px]:gap-6">
+    <section id="insTopPlayed" data-arrive="ins-top-played" aria-labelledby="insTopPlayedTitle" aria-busy="true" class="ws-frost rounded-card border p-4 sm:p-6 min-w-0">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h3 id="insTopPlayedTitle" class="text-[17px] font-semibold text-frosted-blue">Most played</h3>
+        <span id="insTopPlayedPersonLabel" class="sr-only">Most played: person</span>
+        <button id="insTopPlayedPerson" type="button" data-ins-filter="top-played-person" data-value="" data-ins-people aria-haspopup="listbox" aria-expanded="false" aria-labelledby="insTopPlayedPersonLabel insTopPlayedPersonValue" class="inline-flex h-10 min-w-0 max-w-[14rem] items-center justify-between gap-1 rounded-[10px] bg-frosted-blue/[0.07] pl-4 pr-2 text-[15px] text-frosted-blue transition-colors hover:bg-frosted-blue/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"><span id="insTopPlayedPersonValue" class="truncate">All users</span><span class="material-symbols-outlined shrink-0 text-frosted-blue/70" aria-hidden="true">expand_more</span></button>
+      </div>
+      <div data-ins-body aria-hidden="true"><div class="skel h-[420px] rounded-inner"></div></div>
+    </section>
+    <!-- Abandoned, Finish rate, Never opened and Requested then read, one at a time (tabs). -->
+    <section id="insBooks" data-arrive="ins-books" aria-label="How books are doing" aria-busy="true" class="ws-frost rounded-card border p-4 sm:p-6 min-w-0">
+      <div data-ins-body aria-hidden="true"><div class="skel h-[360px] rounded-inner"></div></div>
+    </section>
+  </div>
+  </div>
 
   <!-- A person or a book, over the page: a full-height sheet on a phone, a
        centred box from sm up, 16px clear of each side where the window is

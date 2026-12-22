@@ -3,12 +3,14 @@
 // scripted network, a fake clock and a fake shell (WS.arrive and WS.getJSON
 // written as shell.js does them). Covers: the skeletons and each section's one
 // write in top-down order, Right now and its 30 s refresh, People, a section
-// that fails while the other draws (and its Try again), Plex unavailable, the
-// empty states, text only, the person dialog (and a key that is no one's), a
-// page that was left, and the sections in Plex's layout: Top users (cards,
-// tinted rows, pictures, the arrows), the listening and reading history (the
-// stacked bars, the axis, legend and totals, its three filters) and Top
-// played (four columns, their banners, covers on this origin only).
+// that fails while the other draws (and its Try again), a source that is down
+// said once above everything, the empty states, text only, the person dialog
+// (and a key that is no one's), a page that was left, the one period every
+// block follows (7 days included, kept answers, what never follows it), People
+// as one ranked table (time, its three kinds, pictures), the history (stacked
+// bars, the axis, legend and totals as one block, its two filters), Most
+// played (four lists, one at a time on a phone, covers on this origin only),
+// the Books tabs, and Audiobook access as a quiet strip or leading the page.
 //
 // INSIGHTS_JS=<path> runs the same cases against another copy of the module.
 // Run: node app/tests/js/insights_page.mjs (npm run test:js; CI js-checks).
@@ -248,7 +250,7 @@ const HABITS_ANSWER = {
   unavailable: [], tracking: TRACKING
 };
 const TOP_USERS_ANSWER = {
-  period: '7d',
+  period: '30d',
   people: [
     { key: KIM, name: 'Kim', avatar: true, sessions: 12, total_ms: 39 * H, web_ms: 30 * H, plex_ms: 6 * H, kavita_ms: 3 * H },
     { key: SAM, name: 'sam', avatar: false, sessions: 1, total_ms: 45 * M, web_ms: 0, plex_ms: 45 * M, kavita_ms: 0 },
@@ -313,7 +315,8 @@ function routes(over = {}) {
     net.on('/api/admin/insights/top-played', over.played || (() => ({ body: PLAYED_ANSWER })));
   };
 }
-const ALL = ['#insNow', '#insAccess', '#insTopUsers', '#insHistory', '#insTopPlayed', '#insPeople', '#insTrends', '#insBooks', '#insHabits'];
+const ALL = ['#insNow', '#insAccess', '#insPeople', '#insHistory', '#insTrends', '#insHeat', '#insTopPlayed', '#insBooks'];
+const FOLLOWS = ['top-users', 'history', 'trends', 'habits', 'top-played', 'books'];
 
 async function mounted(make, over) {
   const t = make({ routes: routes(over) });
@@ -361,7 +364,7 @@ await run('the skeletons hold the page, then each section arrives in one write, 
   slow.resolve();
   await flush();
   check('every section arrived, in order', t.WS.arrived.join(',') ===
-    'ins-now,ins-access,ins-top-users,ins-history,ins-top-played,ins-people,ins-trends,ins-books,ins-habits', t.WS.arrived);
+    'ins-now,ins-access,ins-people,ins-history,ins-trends,ins-heat,ins-top-played,ins-books', t.WS.arrived);
   await t.clock.advance(1600);
   await m;
   check('not busy', ALL.every((s) => t.q(s).getAttribute('aria-busy') === 'false'));
@@ -371,8 +374,8 @@ await run('the skeletons hold the page, then each section arrives in one write, 
     now.map((n) => rr(n.textContent)));
   check('a Plex app listener', rr(now[1].textContent).includes('Paused · in a Plex app'));
   const sam = t.q(`[data-ins-person="${SAM}"]`);
-  check('People: last active, what, time with its estimate, current books', rr(sam.textContent).includes('Last active 3 hr ago, listening') &&
-    rr(sam.textContent).includes('3 hr 30 min listened in 30 days (30 min in Plex apps, an estimate)') && rr(sam.textContent).includes('Dune · 42%'),
+  check('People: last active, what, time in the period with its sessions, current books', rr(sam.textContent).includes('Last active 3 hr ago, listening') &&
+    rr(sam.querySelector('[data-ins-time]').textContent) === '45 min1 session' && rr(sam.textContent).includes('Dune · 42%'),
     rr(sam.textContent));
   check('someone not active yet says so', rr(t.q(`[data-ins-person="${ODD}"]`).textContent).includes('Not active yet'));
 });
@@ -402,23 +405,32 @@ await run('one section failing leaves the other drawn, and Try again reloads it'
   fail = false;
   again.click();
   await flush();
-  check('Try again draws People', t.qa('[data-ins-person]').length === 2);
+  check('Try again draws People', t.qa('[data-ins-person]').length === 3);
+  check('everyone was asked for again, the period’s answer was kept', t.net.urls('/api/admin/insights/people').length === 2 &&
+    t.net.urls('/api/admin/insights/top-users').length === 1);
 });
 
-await run('Plex unavailable is a line in place, and the empty states say what will show', async (make) => {
+await run('a source that is down is said once, above everything, and the empty states say what will show', async (make) => {
   const t = await mounted(make, {
     now: () => ({ body: { listening: [], reading: [], unavailable: [] } }),
-    people: () => ({ body: { people: [], unavailable: ['plex'], tracking: {} } })
+    people: () => ({ body: { people: [], unavailable: ['plex'], tracking: {} } }),
+    topUsers: () => ({ body: { period: '30d', people: [], unavailable: ['plex'], tracking: {} } }),
+    history: () => ({ body: Object.assign({}, HISTORY_ANSWER, { unavailable: ['plex', 'kavita'] }) })
   });
   check('Right now is empty in words', rr(t.text('#insNow [data-ins-empty]')) === 'No one is listening or reading right now.');
-  check('People: the Plex line', rr(t.text('#insPeople [data-ins-unavailable="plex"]')) === 'cloud_offPlex isn’t answering, so listening in Plex apps is missing here.');
-  check('then its empty words', rr(t.text('#insPeople [data-ins-empty]')) === 'No one has listened or read yet.');
+  check('no count beside its heading', t.q('#insNowCount').classList.contains('hidden') && rr(t.text('#insNowCount')) === '');
+  const lines = t.qa('#insNotices [data-ins-unavailable]');
+  check('Plex and Kavita each said once, whichever blocks named them', lines.map((l) => l.getAttribute('data-ins-unavailable')).join() === 'plex,kavita' &&
+    rr(lines[0].textContent) === 'cloud_offPlex isn’t answering, so listening in Plex apps is missing here.' &&
+    rr(lines[1].textContent) === 'cloud_offKavita didn’t answer the last nightly read, so reading may be a day behind.', lines.map((l) => rr(l.textContent)));
+  check('and not again inside a block', t.qa('[data-arrive] [data-ins-unavailable]').length === 0);
+  check('People: its empty words', rr(t.text('#insPeople [data-ins-empty]')) === 'No one has listened or read yet.');
   check('nothing failed', !t.q('[data-ins-failed]'));
 });
 
 await run('a name with markup is text', async (make) => {
   const t = await mounted(make);
-  check('the name is shown as written', rr(t.q(`[data-ins-person="${ODD}"]`).textContent).startsWith(MARKUP));
+  check('the name is shown as written', rr(t.q(`[data-ins-person="${ODD}"]`).textContent).startsWith('<' + MARKUP));
   check('no element came from it', t.qa('#wsPage img').every((img) => /^\/api\//.test(img.getAttribute('src'))) &&
     !t.q('#wsPage img[src="x"]'));
 });
@@ -482,25 +494,26 @@ await run('a page that was left draws nothing', async (make) => {
   check('still the skeletons', ALL.every((s) => t.q(s).getAttribute('aria-busy') === 'true'));
 });
 
-await run('Trends, Books and Habits draw under the period picker, 90 days first', async (make) => {
+await run('every block under the period bar asks for the one period, 30 days first', async (make) => {
   const t = await mounted(make);
   const pressed = t.qa('[data-period]').map((b) => b.getAttribute('data-period') + '=' + b.getAttribute('aria-pressed'));
-  check('90 days is chosen', pressed.join(',') === '30d=false,90d=true,1y=false,all=false', pressed);
-  check('each asked for 90 days, in this time zone where it matters',
-    /^\/api\/admin\/insights\/trends\?period=90d(&tz=.+)?$/.test(t.net.urls('/api/admin/insights/trends')[0] || '') &&
-    t.net.urls('/api/admin/insights/books')[0] === '/api/admin/insights/books?period=90d' &&
-    /^\/api\/admin\/insights\/habits\?period=90d(&tz=.+)?$/.test(t.net.urls('/api/admin/insights/habits')[0] || ''));
-  check('hours listened is the history now, not a second chart in Trends', !t.q('[data-ins-trend]'));
+  check('30 days is chosen, of five', pressed.join(',') === '7d=false,30d=true,90d=false,1y=false,all=false', pressed);
+  check('each asked once, for 30 days, in this time zone where it matters', FOLLOWS.every((s) => t.net.urls('/api/admin/insights/' + s).length === 1 &&
+    (s === 'books' ? t.net.urls('/api/admin/insights/books')[0] === '/api/admin/insights/books?period=30d'
+      : new RegExp(`^/api/admin/insights/${s}\\?period=30d(&tz=.+)?$`).test(t.net.urls('/api/admin/insights/' + s)[0]))),
+    FOLLOWS.map((s) => t.net.urls('/api/admin/insights/' + s)));
+  check('no block has a period of its own', !t.q('#insTopUsersPeriod') && !t.q('#insHistoryPeriod') && !t.q('#insTopPlayedPeriod'));
+  check('hours listened is the history, not a second chart', !t.q('[data-ins-trend]'));
   check('pages read', t.qa('[data-ins-pages] li').length === 12);
   check('active people a week', t.qa('[data-ins-active] li').length === 12 &&
     /^Week of .*: 3 people$/.test(t.qa('[data-ins-active] li .sr-only')[3].textContent));
-  check('the top lists are Top played now', !t.q('[data-ins-top]') && !!t.q('[data-ins-played="audiobooks"] [data-ins-book="1"]'));
-  check('an empty column says so', rr(t.text('[data-ins-played="series"]')).includes('Nothing in this period.'));
+  check('the top lists are Most played', !t.q('[data-ins-top]') && !!t.q('[data-ins-played="audiobooks"] [data-ins-book="1"]'));
+  check('an empty list says so', rr(t.text('[data-ins-played="series"]')).includes('Nothing in this period.'));
   check('abandoned', rr(t.text('[data-ins-abandoned]')).includes('Emma') && rr(t.text('[data-ins-abandoned]')).includes('Kim · 12% · stopped in Chapter 7'));
-  check('never opened, named and explained', rr(t.text('[data-ins-never] h3')) === 'Never opened' &&
+  check('never opened, named by its tab and explained', rr(t.text('#insBooksTab-never')) === 'Never opened3' &&
     rr(t.text('[data-ins-never]')).includes('Books in the library that nobody has played or opened yet, on the site, in Plex apps or in the reader. Over all time, not only the period above.'));
   check('finish rate and drop-off', rr(t.text('[data-ins-finish]')).includes('3 started · 1 finished · 33% · most who stopped, stopped in Chapter 7 (2 people)'));
-  check('the split in words', rr(t.text('[data-ins-split]')).includes('Web player 9 hr · Plex apps 3 hr (an estimate)'));
+  check('the split of the period’s time is the history’s own bar', t.qa('#insHistory [data-ins-split] > span').length === 3 && !t.q('#insHeat [data-ins-split]'));
   const table = t.q('[data-ins-heatmap] table');
   check('the heatmap is a table, 7 days by 24 hours', !!table && t.qa('[data-ins-heatmap] tbody tr').length === 7 &&
     t.qa('[data-ins-heatmap] tbody tr').every((tr) => tr.querySelectorAll('td').length === 24));
@@ -509,29 +522,59 @@ await run('Trends, Books and Habits draw under the period picker, 90 days first'
   check('no blue primary button anywhere', t.qa('#wsPage [class*="bg-primary"]').length === 0);
 });
 
-await run('the period picker reloads the three period sections and remembers the choice', async (make) => {
+await run('the period reloads what follows it, keeps what it read, and remembers the choice', async (make) => {
   const t = await mounted(make);
-  t.q('[data-period="1y"]').click();
+  t.q('[data-period="7d"]').click();
   await flush();
-  check('1 year is chosen', t.q('[data-period="1y"]').getAttribute('aria-pressed') === 'true' && t.q('[data-period="90d"]').getAttribute('aria-pressed') === 'false');
-  check('the three asked again for 1 year', ['trends', 'books', 'habits'].every((s) => t.net.urls('/api/admin/insights/' + s).length === 2 &&
-    /period=1y/.test(t.net.urls('/api/admin/insights/' + s)[1])));
-  check('Right now and People were not asked again', t.net.urls('/api/admin/insights/now').length === 1 && t.net.urls('/api/admin/insights/people').length === 1);
-  check('remembered in this browser', t.win.localStorage.getItem('webservarr:insights:period') === '1y');
+  check('7 days is chosen', t.q('[data-period="7d"]').getAttribute('aria-pressed') === 'true' && t.q('[data-period="30d"]').getAttribute('aria-pressed') === 'false');
+  check('every block under the bar asked again, for 7 days', FOLLOWS.every((s) => t.net.urls('/api/admin/insights/' + s).length === 2 &&
+    /period=7d/.test(t.net.urls('/api/admin/insights/' + s)[1])), FOLLOWS.map((s) => t.net.urls('/api/admin/insights/' + s)));
+  check('Right now, Audiobook access and everyone were not asked again', ['now', 'audiobook-access', 'people'].every((s) =>
+    t.net.urls('/api/admin/insights/' + s).length === 1));
+  check('the blocks are drawn for it', ALL.every((s) => t.q(s).getAttribute('aria-busy') === 'false') && !t.q('[data-ins-failed]'));
+  check('remembered in this browser', t.win.localStorage.getItem('webservarr:insights:period') === '7d');
+  t.q('[data-period="30d"]').click();
+  await flush();
+  check('a period already read asks nothing', FOLLOWS.every((s) => t.net.urls('/api/admin/insights/' + s).length === 2) &&
+    ALL.every((s) => t.q(s).getAttribute('aria-busy') === 'false'));
+  t.q('[data-period="30d"]').click();
+  await flush();
+  check('the period in use asks nothing', FOLLOWS.every((s) => t.net.urls('/api/admin/insights/' + s).length === 2));
   const u = make({ routes: routes() });
   u.win.localStorage.setItem('webservarr:insights:period', 'all');
   const m = u.mount();
   await u.clock.advance(1600);
   await m;
-  check('a visit starts from the remembered choice', /period=all/.test(u.net.urls('/api/admin/insights/trends')[0] || '') &&
+  check('a visit starts from the remembered choice', FOLLOWS.every((s) => /period=all/.test(u.net.urls('/api/admin/insights/' + s)[0] || '')) &&
     u.q('[data-period="all"]').getAttribute('aria-pressed') === 'true');
   const v = make({ routes: routes() });
   Object.defineProperty(v.win, 'localStorage', { get() { throw new Error('blocked'); }, configurable: true });
   const n = v.mount();
   await v.clock.advance(1600);
   await n;
-  check('without storage the page still works, at 90 days', /period=90d/.test(v.net.urls('/api/admin/insights/trends')[0] || '') &&
-    !v.q('[data-ins-failed]'));
+  check('without storage the page still works, at 30 days', /period=30d/.test(v.net.urls('/api/admin/insights/trends')[0] || '') &&
+    !v.q('[data-ins-failed]') && v.q('[data-period="30d"]').getAttribute('aria-pressed') === 'true');
+  const w = make({ routes: routes() });
+  w.win.localStorage.setItem('webservarr:insights:period', 'week');
+  const o = w.mount();
+  await w.clock.advance(1600);
+  await o;
+  check('a kept choice that is not a period is 30 days', /period=30d/.test(w.net.urls('/api/admin/insights/history')[0] || ''));
+});
+
+await run('an answer with a source down, or a failed one, is asked for again', async (make) => {
+  let n = 0;
+  const t = await mounted(make, { history: () => (n++ === 0 ? { body: Object.assign({}, HISTORY_ANSWER, { unavailable: ['plex'] }) } : { body: HISTORY_ANSWER }),
+                                  played: () => ({ status: 500, body: {} }) });
+  check('the line is up', !!t.q('#insNotices [data-ins-unavailable="plex"]'));
+  t.q('[data-period="90d"]').click();
+  await flush();
+  t.q('[data-period="30d"]').click();
+  await flush();
+  check('30 days was read again for the history and Most played, and only them', t.net.urls('/api/admin/insights/history').filter((u) => /period=30d/.test(u)).length === 2 &&
+    t.net.urls('/api/admin/insights/top-played').filter((u) => /period=30d/.test(u)).length === 2 &&
+    t.net.urls('/api/admin/insights/trends').filter((u) => /period=30d/.test(u)).length === 1);
+  check('and the line is gone once Plex answers', !t.q('#insNotices [data-ins-unavailable]'));
 });
 
 await run('pages and requests not yet recorded say since when', async (make) => {
@@ -568,23 +611,23 @@ await run('a book opens from Top played and from a person, and Close gives focus
   check('focus back on the person who led there', t.doc.activeElement === row);
 });
 
-await run('Plex unavailable in Trends and the history is a line, and their bars still draw', async (make) => {
+await run('Plex unavailable in two blocks is one line, and their bars still draw', async (make) => {
   const t = await mounted(make, { trends: () => ({ body: Object.assign({}, TRENDS_ANSWER, { unavailable: ['plex'] }) }),
                                   history: () => ({ body: Object.assign({}, HISTORY_ANSWER, { unavailable: ['plex'] }) }) });
-  check('the lines', !!t.q('#insTrends [data-ins-unavailable="plex"]') && !!t.q('#insHistory [data-ins-unavailable="plex"]'));
+  check('the line, once', t.qa('#insNotices [data-ins-unavailable="plex"]').length === 1 && t.qa('[data-ins-unavailable]').length === 1);
   check('the bars', t.qa('[data-ins-pages] li').length === 12 && t.qa('[data-ins-bars] li').length === 5);
 });
 
 await run('the approved design: hatched estimates, each chart names its tallest value, the heatmap key', async (make) => {
   const t = await mounted(make);
   check('the Plex part of a history bar is hatched, never a plain lighter fill', t.qa('[data-ins-bars] .ins-bar.ins-est').length === 4 &&
-    !/bg-frosted-blue\/35/.test(t.q('#insHistory').innerHTML + t.q('#insHabits').innerHTML));
+    !/bg-frosted-blue\/35/.test(t.q('#insHistory').innerHTML + t.q('#insHeat').innerHTML));
   check('the history legend names the estimate', rr(t.text('[data-ins-legend]')).includes('Audiobooks (Plex app), an estimate') &&
     t.qa('[data-ins-legend] .ins-est').length === 1);
-  check('each Trends chart names its tallest value', rr(t.text('[data-ins-pages] [data-ins-peak]')) === '55 pages' &&
+  check('each small chart names its tallest value', rr(t.text('[data-ins-pages] [data-ins-peak]')) === '55 pages' &&
     rr(t.text('[data-ins-active] [data-ins-peak]')) === '3 people',
     [t.text('[data-ins-pages] [data-ins-peak]'), t.text('[data-ins-active] [data-ins-peak]')]);
-  check('the split bar hatches the Plex part', t.qa('[data-ins-split] .ins-est').length === 1);
+  check('the split bar hatches the Plex part', t.qa('[data-ins-split] .ins-est').length === 1 && t.q('[data-ins-split]').getAttribute('aria-hidden') === 'true');
   check('the heatmap says where it is an estimate, in sight', rr(t.text('[data-ins-heatmap]')).includes('In your time zone. Plex app listening in it is an estimate.'));
   check('and has a Less to More key', /^Less\s*More$/.test(rr(t.text('[data-ins-heatmap] [data-ins-key]'))) && t.qa('[data-ins-heatmap] [data-ins-key] span.rounded-\\[3px\\]').length === 5);
   check('the busiest hour is the darkest cell', t.qa('[data-ins-heatmap] td.bg-frosted-blue').length === 1);
@@ -636,71 +679,72 @@ await run('a book with no start from Plex app time keeps its plain labels', asyn
   check('the book', totals.includes('Started3Finished1Finish rate33%'), totals);
 });
 
-await run('Top users: a card a person, most time first, its rows tinted by their share', async (make) => {
+await run('People: one ranked table, a row a person, most time first, with their three kinds of time', async (make) => {
   const t = await mounted(make);
-  const cards = t.qa('#insTopUsers [data-ins-user]');
-  check('the cards, in the answer’s order', cards.map((c) => c.getAttribute('data-ins-user')).join(',') === [KIM, SAM, ODD].join(','));
-  const kim = cards[0];
-  check('sessions and time as Plex says it', rr(kim.textContent).startsWith('K12 sessions1 day, 15 hrKim'), rr(kim.textContent));
-  const rows = Array.from(kim.querySelectorAll('[data-ins-kind]'));
-  check('three rows: site, Plex app, ebooks, with their times', rows.map((r) => rr(r.textContent)).join('|') ===
-    'Audiobooks (site)30 hr|Audiobooks (Plex app), an estimate6 hr|Ebooks (Kavita’s count)3 hr', rows.map((r) => rr(r.textContent)));
-  check('each row tinted by its share of the most', rows.map((r) => r.style.getPropertyValue('--ins-a')).join(',') === '1.00,0.20,0.10',
-    rows.map((r) => r.style.getPropertyValue('--ins-a')));
-  check('each row in its kind’s tint and mark', rows[0].classList.contains('ins-tint-site') && !!rows[1].querySelector('.ins-est') &&
-    !!rows[2].querySelector('.bg-media-book'));
-  check('nothing in a kind is 0 min, untinted', rr(cards[1].querySelector('[data-ins-kind="web"]').textContent).endsWith('0 min') &&
-    cards[1].querySelector('[data-ins-kind="web"]').style.getPropertyValue('--ins-a') === '0.00');
+  const rows = t.qa('#insPeople [data-ins-person]');
+  check('the rows, in the answer’s order', rows.map((c) => c.getAttribute('data-ins-person')).join(',') === [KIM, SAM, ODD].join(','));
+  check('one list; no cards, no arrows', t.qa('#insPeopleList').length === 1 && !t.q('[data-ins-user]') && !t.q('[data-ins-page]') && !t.q('#insTopUsers'));
+  const kim = rows[0];
+  check('time as Plex says it, then sessions', rr(kim.querySelector('[data-ins-time]').textContent) === '1 day, 15 hr12 sessions', rr(kim.textContent));
+  const kinds = Array.from(kim.querySelectorAll('[data-ins-kind]'));
+  check('three kinds: site, Plex apps (an estimate), ebooks, with their times', kinds.map((r) => rr(r.textContent)).join('|') ===
+    'Site30 hr|Plex apps, an estimate6 hr|Ebooks3 hr' && kinds.map((r) => r.getAttribute('data-ins-kind')).join() === 'web,plex,ebook', kinds.map((r) => rr(r.textContent)));
+  const parts = Array.from(kim.querySelectorAll('[data-ins-time] [aria-hidden="true"] > span > span'));
+  check('a bar split by their share, each kind in its own mark', parts.map((b) => b.style.flexGrow).join(',') === [30 * H, 6 * H, 3 * H].join(',') &&
+    parts[0].classList.contains('ins-site') && parts[1].classList.contains('ins-est') && parts[2].classList.contains('bg-media-book'), parts.map((b) => b.className));
+  const widths = rows.map((r) => r.querySelector('[data-ins-time] [aria-hidden="true"] > span').style.width);
+  check('each bar as long as their time against the most', widths.join(',') === '100%,3%,5%', widths);
+  check('nothing in a kind is 0 min, quieter', rr(rows[1].querySelector('[data-ins-kind="web"]').textContent) === 'Site0 min' &&
+    /text-frosted-blue\/60/.test(rows[1].querySelector('[data-ins-kind="web"]').className));
+  const head = t.q('[data-ins-people-head]');
+  check('the head names the columns for the eye only', head.getAttribute('aria-hidden') === 'true' &&
+    rr(head.textContent) === 'PersonTime and sessionsSitePlex appsEbooksReading or listening to' && head.querySelectorAll('.ins-est').length === 1);
   const pic = kim.querySelector('img');
   check('a picture from this origin when plex.tv has one', !!pic && pic.getAttribute('src') === '/api/admin/insights/avatar?key=' + KIM &&
-    pic.getAttribute('alt') === '' && pic.getAttribute('width') === '56');
+    pic.getAttribute('alt') === '' && pic.getAttribute('width') === '36');
   check('a letter circle under it, and alone without one', rr(kim.querySelector('.rounded-full').textContent) === 'K' &&
-    !cards[1].querySelector('img') && rr(cards[1].querySelector('.rounded-full').textContent) === 'S');
+    !rows[1].querySelector('img') && rr(rows[1].querySelector('.rounded-full').textContent) === 'S');
   pic.dispatchEvent(new t.win.Event('error'));
   check('a picture that fails leaves the letter', !kim.querySelector('img') && rr(kim.querySelector('.rounded-full').textContent) === 'K');
-  check('a name with markup is a letter, not markup', rr(cards[2].querySelector('.rounded-full').textContent) === '<');
-  check('the estimate and the units in sight', rr(t.text('#insTopUsers')).includes('Plex app time is an estimate'));
-  let shown = null;
-  const third = cards[2].closest('li');
-  third.scrollIntoView = (o) => { shown = o; };
-  third.getBoundingClientRect = () => ({ left: 600, right: 888, top: 0, bottom: 300 });
-  t.q('[data-ins-scroller]').getBoundingClientRect = () => ({ left: 0, right: 700, top: 0, bottom: 320 });
-  cards[2].focus();
-  check('a clipped card reached by Tab comes to the row’s start', !!shown && shown.inline === 'start' && shown.block === 'nearest');
-  shown = null;
-  third.getBoundingClientRect = () => ({ left: 300, right: 588, top: 0, bottom: 300 });
-  cards[1].focus();
-  cards[2].focus();
-  check('a card already whole stays put', shown === null);
+  check('a name with markup is a letter, not markup', rr(rows[2].querySelector('.rounded-full').textContent) === '<');
+  check('someone the period knows and the list of everyone does not still has a row', rr(kim.textContent).startsWith('KKim1 day, 15 hr'));
+  check('the estimate and the units in sight', rr(t.text('#insPeople')).includes('Plex app time is an estimate') && rr(t.text('#insPeople')).includes('A session is a book on a day'));
   kim.focus();
   kim.click();
   await flush();
-  check('a card opens the person', t.q('#insDetail').hasAttribute('open') && /key=b{24}/.test(t.net.urls('/api/admin/insights/person')[0] || ''));
+  check('a row opens the person', t.q('#insDetail').hasAttribute('open') && /key=b{24}/.test(t.net.urls('/api/admin/insights/person')[0] || ''));
   t.q('[data-ins-close]').click();
   await flush();
   check('and Close gives focus back to it', t.doc.activeElement === kim);
-  const arrows = t.qa('[data-ins-page]');
-  check('two arrows, quiet, never a blue primary', arrows.length === 2 && arrows.every((b) => !/bg-primary/.test(b.className)) &&
-    arrows.every((b) => b.getAttribute('aria-label')));
-  await t.clock.advance(10);
-  check('the arrows say when there is nowhere to go (focus stays on them)', arrows.every((b) => b.getAttribute('aria-disabled') === 'true' && !b.disabled));
 });
 
-await run('Top users: its period asks again, and nobody in it says so', async (make) => {
+await run('People: the period asks again for time only, people with none in it stay listed, and more than a few fold', async (make) => {
   let answer = TOP_USERS_ANSWER;
-  const t = await mounted(make, { topUsers: () => ({ body: answer }) });
-  check('the last 7 days first, in this time zone', /^\/api\/admin\/insights\/top-users\?period=7d(&tz=.+)?$/.test(t.net.urls('/api/admin/insights/top-users')[0] || ''));
-  answer = Object.assign({}, TOP_USERS_ANSWER, { people: [] });
-  await pick(t, 'insTopUsersPeriod', '90d');
-  check('the button says the choice', rr(t.text('#insTopUsersPeriod')).startsWith('Last 90 days'));
+  const many = Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1).repeat(24), name: 'P' + i, last_active: hoursAgo(i + 1), last_what: 'reading', current: [] }));
+  const t = await mounted(make, { topUsers: () => ({ body: answer }), people: () => ({ body: { people: many, unavailable: [], tracking: TRACKING } }) });
+  check('30 days first, in this time zone', /^\/api\/admin\/insights\/top-users\?period=30d(&tz=.+)?$/.test(t.net.urls('/api/admin/insights/top-users')[0] || ''));
+  const shown = () => t.qa('#insPeopleList > li').filter((li) => !li.hasAttribute('aria-hidden') && !li.classList.contains('!hidden')).length;
+  check('twelve people, the first few shown', t.qa('[data-ins-person]').length === 12 && shown() === 4);
+  const more = t.q('[data-ins-people-more]');
+  check('a neutral button offers the rest', rr(more.textContent) === 'Show all 12' && more.getAttribute('aria-expanded') === 'false' &&
+    more.getAttribute('aria-controls') === 'insPeopleList' && !/bg-primary/.test(more.className));
+  more.click();
+  check('and shows them', shown() === 12 && rr(more.textContent) === 'Show fewer');
+  answer = Object.assign({}, TOP_USERS_ANSWER, { period: '90d', people: [] });
+  t.q('[data-period="90d"]').click();
+  await flush();
   check('asked for 90 days', /period=90d/.test(t.net.urls('/api/admin/insights/top-users')[1] || ''));
-  check('nobody, in words', rr(t.text('#insTopUsers [data-ins-empty]')) === 'No one listened or read in the last 90 days.');
-  check('the other sections were not asked again', t.net.urls('/api/admin/insights/history').length === 1 && t.net.urls('/api/admin/insights/trends').length === 1);
+  check('everyone was not asked for again', t.net.urls('/api/admin/insights/people').length === 1);
+  const rows = t.qa('[data-ins-person]');
+  check('nobody had time: everyone is still listed, saying so', rows.length === 9 &&
+    rows.every((r) => rr(r.querySelector('[data-ins-time]').textContent) === 'Nothing in the last 90 days'), rows.map((r) => rr(r.textContent)));
+  check('and the list stays open across the redraw', shown() === 9 && rr(t.text('[data-ins-people-more]')) === 'Show fewer');
+  check('their last visit is still said', rr(rows[0].textContent).includes('Last active 1 hr ago, reading'));
 });
 
 await run('History: stacked bars on an axis of time, the legend and the totals', async (make) => {
   const t = await mounted(make);
-  check('asked for 30 days, everyone, in this time zone', /^\/api\/admin\/insights\/history\?period=30d(&tz=.+)?$/.test(t.net.urls('/api/admin/insights/history')[0] || ''));
+  check('asked for the period, everyone, in this time zone', /^\/api\/admin\/insights\/history\?period=30d(&tz=.+)?$/.test(t.net.urls('/api/admin/insights/history')[0] || ''));
   const bars = t.qa('[data-ins-bars] li');
   check('a bar a week', bars.length === 5);
   const parts = Array.from(bars[2].querySelectorAll('.ins-bar'));
@@ -713,8 +757,9 @@ await run('History: stacked bars on an axis of time, the legend and the totals',
   const ticks = t.qa('#insHistory .absolute.h-0 span:first-child').map((n) => n.textContent);
   check('the axis steps in whole hours', ticks.join(',') === '0,2 hr,4 hr,6 hr', ticks);
   check('each week named under its bar', /^7 Sept?$/.test(t.qa('#insHistory [aria-hidden="true"].ml-14 span').map((n) => n.textContent)[0] || ''));
-  check('the legend', rr(t.text('[data-ins-legend]')) === 'Audiobooks (site)Audiobooks (Plex app), an estimateEbooks (Kavita’s count)', rr(t.text('[data-ins-legend]')));
-  check('the totals', rr(t.text('[data-ins-totals-line]')) === 'TotalsSite 15 hrPlex apps 2 hrEbooks 2 hr', rr(t.text('[data-ins-totals-line]')));
+  check('the legend carries each kind’s total', rr(t.text('[data-ins-legend]')) === 'Audiobooks (site)15 hrAudiobooks (Plex app), an estimate2 hrEbooks (Kavita’s count)2 hr', rr(t.text('[data-ins-legend]')));
+  check('and all of it together', rr(t.text('[data-ins-totals-line]')) === 'All together19 hr', rr(t.text('[data-ins-totals-line]')));
+  check('the bar under the chart is split by their share', t.qa('[data-ins-split] > span').map((b) => b.style.flexGrow).join() === [15 * H, 2 * H, 2 * H].join());
   check('what a bar is, and where the ebook time comes from', rr(t.text('[data-ins-history]')).includes('Each bar is a week, Monday first, in your time zone. Ebook time is the reading Kavita measured, by its day.'));
 });
 
@@ -723,7 +768,8 @@ await run('History: media redraws what was read; whose and the period ask again'
   await pick(t, 'insHistoryMedia', 'ebook');
   check('ebooks alone, nothing asked', t.net.urls('/api/admin/insights/history').length === 1 &&
     t.qa('[data-ins-bars] .ins-bar').length === 1 && t.qa('[data-ins-bars] .ins-bar.bg-media-book').length === 1);
-  check('its legend and totals follow', rr(t.text('[data-ins-legend]')) === 'Ebooks (Kavita’s count)' && rr(t.text('[data-ins-totals-line]')) === 'TotalsEbooks 2 hr');
+  check('its legend and totals follow', rr(t.text('[data-ins-legend]')) === 'Ebooks (Kavita’s count)2 hr' && !t.q('[data-ins-totals-line]') &&
+    t.qa('[data-ins-split] > span').length === 1);
   const whose = await choicesOf(t, 'insHistoryPerson');
   check('whose: everyone, then each person by name, from People', whose.said.join('|') === `All users|${MARKUP}|Sam` && whose.picked.join() === '', whose);
   await pick(t, 'insHistoryPerson', SAM);
@@ -731,29 +777,40 @@ await run('History: media redraws what was read; whose and the period ask again'
   check('one person’s history is asked for by key', new RegExp(`^/api/admin/insights/history\\?period=30d&person=${SAM}(&tz=.+)?$`).test(t.net.urls('/api/admin/insights/history')[1] || ''),
     t.net.urls('/api/admin/insights/history'));
   check('and drawn still showing ebooks alone', t.qa('[data-ins-bars] .ins-bar.ins-site').length === 0);
-  await pick(t, 'insHistoryPeriod', '7d');
+  t.q('[data-period="7d"]').click();
+  await flush();
   check('the period asks again, for the same person', /period=7d&person=a{24}/.test(t.net.urls('/api/admin/insights/history')[2] || ''));
+  check('and Most played, which has no person chosen, for everyone', /period=7d(&tz=.+)?$/.test(t.net.urls('/api/admin/insights/top-played')[1] || ''));
   const odd = await choicesOf(t, 'insTopPlayedPerson');
-  check('Top played’s whose filter has everyone too, and kept everyone', odd.said.length === 3 && odd.picked.join() === '', odd);
+  check('Most played’s whose filter has everyone too, and kept everyone', odd.said.length === 3 && odd.picked.join() === '', odd);
 });
 
-await run('Top played: four columns with banners, covers from this origin only, books open', async (make) => {
+await run('Most played: four lists, one at a time on a phone, covers from this origin only, books open', async (make) => {
   const t = await mounted(make);
   const cols = t.qa('[data-ins-played]');
   check('audiobooks, ebooks, authors and series', cols.map((c) => c.getAttribute('data-ins-played')).join(',') === 'audiobooks,ebooks,authors,series');
-  check('each named in its banner', cols.map((c) => c.querySelector('h3').textContent).join(',') === 'Audiobooks,Ebooks,Authors,Series');
-  const banner = cols[0].querySelector('.ins-banner-art');
-  check('the banner is the top book’s cover, hidden from readers', !!banner && banner.getAttribute('src') === COVER(1) &&
-    banner.getAttribute('aria-hidden') === 'true' && banner.getAttribute('alt') === '');
+  check('each named', cols.map((c) => c.querySelector('h3').textContent).join(',') === 'Audiobooks,Ebooks,Authors,Series' &&
+    cols.map((c) => c.getAttribute('aria-label')).join(',') === 'Audiobooks,Ebooks,Authors,Series');
+  check('one panel style: no banner art', !t.q('.ins-banner-art') && !t.q('#insTopPlayed img[aria-hidden]'));
   check('a cover from anywhere else is never loaded', !cols[1].querySelector('img') && !t.q('img[src^="https://"]'));
   const dune = cols[0].querySelector('[data-ins-book="1"]');
   check('a row: cover, title, plays and time, users', !!dune && rr(dune.textContent) === 'menu_bookDune9 plays, 5 hr3 users' &&
     dune.querySelector('img').getAttribute('src') === COVER(1), rr(dune && dune.textContent));
+  dune.querySelector('img').dispatchEvent(new t.win.Event('error'));
+  check('a cover that does not load leaves the book icon', !dune.querySelector('img') && rr(dune.textContent).startsWith('menu_book'));
   check('a book gone from the library is plain text', cols[0].querySelectorAll('li').length === 2 && cols[0].querySelectorAll('button').length === 1);
   check('ebooks: reads and finished', rr(cols[1].querySelector('li').textContent).endsWith('Walden2 reads1 finished'));
   check('authors: plays and reads, users, a round stand-in, not a button', rr(cols[2].querySelector('li').textContent) === 'personFrank Herbert9 plays, 1 read3 users' &&
     !cols[2].querySelector('button') && !!cols[2].querySelector('.rounded-full'));
   check('times with a Plex part say they are an estimate', rr(t.text('#insTopPlayed')).includes('Times include listening in Plex apps, which is an estimate.'));
+  const picks = t.qa('[data-ins-played-pick] button');
+  check('a row of four chooses the list a phone shows, audiobooks first', picks.map((b) => rr(b.textContent) + '=' + b.getAttribute('aria-pressed')).join() ===
+    'Audiobooks=true,Ebooks=false,Authors=false,Series=false' && picks.every((b, i) => b.getAttribute('aria-controls') === cols[i].id) &&
+    !cols[0].classList.contains('hidden') && cols.slice(1).every((c) => c.classList.contains('hidden') && c.classList.contains('@[560px]:block')));
+  picks[2].click();
+  check('choosing Authors shows it and puts Audiobooks away', picks[2].getAttribute('aria-pressed') === 'true' && picks[0].getAttribute('aria-pressed') === 'false' &&
+    !cols[2].classList.contains('hidden') && cols[0].classList.contains('hidden'));
+  check('few enough to show: no Show all', !t.q('[data-ins-played-more]'));
   dune.focus();
   dune.click();
   await flush();
@@ -762,29 +819,95 @@ await run('Top played: four columns with banners, covers from this origin only, 
   await flush();
   check('Close gives focus back to the row', t.doc.activeElement === dune);
   await pick(t, 'insTopPlayedPerson', SAM);
-  check('one person’s Top played is asked for', new RegExp(`person=${SAM}`).test(t.net.urls('/api/admin/insights/top-played')[1] || ''));
-  await pick(t, 'insTopPlayedPeriod', 'all');
+  check('one person’s Most played is asked for', new RegExp(`period=30d&person=${SAM}`).test(t.net.urls('/api/admin/insights/top-played')[1] || ''));
+  check('the list a phone shows is kept across the redraw', t.qa('[data-ins-played-pick] button')[2].getAttribute('aria-pressed') === 'true');
+  t.q('[data-period="all"]').click();
+  await flush();
   check('the period asks again', /period=all&person=a{24}/.test(t.net.urls('/api/admin/insights/top-played')[2] || ''));
+});
+
+await run('Most played: the top five of each list, the four opened together', async (make) => {
+  const books = Array.from({ length: 8 }, (_, i) => ({ book_id: 10 + i, title: 'Book ' + i, author: 'A', cover_url: COVER(10 + i), plays: 9 - i, people: 1, listened_ms: H, plex_ms: 0 }));
+  const authors = Array.from({ length: 7 }, (_, i) => ({ name: 'Author ' + i, plays: 9 - i, reads: 0, people: 1, listened_ms: H, book_id: 1, cover_url: COVER(1) }));
+  const t = await mounted(make, { played: () => ({ body: Object.assign({}, PLAYED_ANSWER, { audiobooks: books, authors }) }) });
+  const shown = (kind) => t.qa(`[data-ins-played="${kind}"] li`).filter((li) => !li.classList.contains('hidden')).length;
+  check('five of each show', shown('audiobooks') === 5 && shown('authors') === 5 && shown('ebooks') === 1);
+  const more = t.q('[data-ins-played-more]');
+  check('one neutral button for the four', t.qa('[data-ins-played-more]').length === 1 && rr(more.textContent) === 'Show all' &&
+    more.getAttribute('aria-expanded') === 'false' && !/bg-primary/.test(more.className));
+  more.click();
+  check('and opens them together', shown('audiobooks') === 8 && shown('authors') === 7 && rr(more.textContent) === 'Show fewer' && more.getAttribute('aria-expanded') === 'true');
+  check('no note about Plex time when none is in it', !rr(t.text('#insTopPlayed')).includes('Times include listening in Plex apps'));
+});
+
+await run('Books: four tabs, each with its count, one list at a time, by keyboard too', async (make) => {
+  const t = await mounted(make);
+  const tabs = t.qa('#insBooks [role="tab"]');
+  check('four tabs in a named tablist', tabs.length === 4 && t.q('#insBooks [role="tablist"]').getAttribute('aria-label') === 'How books are doing');
+  check('each says what it holds and how many', tabs.map((b) => rr(b.textContent)).join('|') === 'Abandoned1|Finish rate1|Never opened3|Requested then read2', tabs.map((b) => rr(b.textContent)));
+  const panes = tabs.map((b) => t.q('#' + b.getAttribute('aria-controls')));
+  check('each tab has its panel, named by it', panes.every((p, i) => p && p.getAttribute('role') === 'tabpanel' && p.getAttribute('aria-labelledby') === tabs[i].id));
+  check('Abandoned first: chosen, alone in the tab order, its list alone on show', tabs.map((b) => b.getAttribute('aria-selected')).join() === 'true,false,false,false' &&
+    tabs.map((b) => b.tabIndex).join() === '0,-1,-1,-1' && panes.map((p) => p.classList.contains('hidden')).join() === 'false,true,true,true');
+  check('the tabs are quiet: none a blue primary', tabs.every((b) => !/bg-primary/.test(b.className)));
+  tabs[2].click();
+  check('a click chooses a tab', tabs[2].getAttribute('aria-selected') === 'true' && tabs[0].getAttribute('aria-selected') === 'false' &&
+    !panes[2].classList.contains('hidden') && panes[0].classList.contains('hidden'));
+  const key = (b, k) => b.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key(tabs[2], 'ArrowRight');
+  check('the right arrow moves on, with the focus', tabs[3].getAttribute('aria-selected') === 'true' && t.doc.activeElement === tabs[3] && !panes[3].classList.contains('hidden'));
+  key(tabs[3], 'ArrowRight');
+  check('and round to the first', tabs[0].getAttribute('aria-selected') === 'true' && t.doc.activeElement === tabs[0]);
+  key(tabs[0], 'End');
+  check('End goes to the last', tabs[3].getAttribute('aria-selected') === 'true');
+  key(tabs[3], 'Home');
+  key(tabs[0], 'ArrowLeft');
+  check('Home, then left, is the last again', tabs[3].getAttribute('aria-selected') === 'true' && tabs[3].tabIndex === 0);
+  t.q('[data-period="90d"]').click();
+  await flush();
+  check('the chosen tab is kept when the period changes', t.q('#insBooksTab-requested').getAttribute('aria-selected') === 'true' &&
+    !t.q('#insBooksPane-requested').classList.contains('hidden'));
+});
+
+await run('Books: Requested then read is read with Time of day, and says so when that fails', async (make) => {
+  let fail = true;
+  const slow = deferred();
+  const t = make({ routes: routes({ habits: () => slow.promise.then(() => (fail ? { status: 500, body: {} } : { body: HABITS_ANSWER })) }) });
+  const m = t.mount();
+  await t.clock.advance(1600);
+  await m;
+  check('Books is drawn while Time of day is still on its way', t.q('#insBooks').getAttribute('aria-busy') === 'false' && t.q('#insHeat').getAttribute('aria-busy') === 'true');
+  check('the fourth tab holds its place, with no count yet', !!t.q('[data-ins-requested] .skel') && rr(t.text('#insBooksTab-requested')) === 'Requested then read');
+  slow.resolve();
+  await flush();
+  check('Time of day says it could not load', rr(t.text('#insHeat [data-ins-failed]')).startsWith('This part couldn’t load.'));
+  check('and so does the tab, with its own Try again', rr(t.text('[data-ins-requested] [data-ins-failed]')).startsWith('This part couldn’t load.') && !t.q('[data-ins-requested] .skel'));
+  check('the other three tabs are untouched', rr(t.text('[data-ins-abandoned]')).includes('Emma') && !t.q('[data-ins-never] [data-ins-failed]'));
+  fail = false;
+  t.q('[data-ins-requested] [data-ins-failed] button').click();
+  await flush();
+  check('Try again reads once and draws both', t.net.urls('/api/admin/insights/habits').length === 2 && !!t.q('[data-ins-heatmap] table') &&
+    rr(t.text('[data-ins-requested]')).includes('1 of 2 requested books') && rr(t.text('#insBooksTab-requested')) === 'Requested then read2');
 });
 
 await run('the filters are quiet controls, each with a name, and a failing section offers Try again', async (make) => {
   const t = await mounted(make, { history: () => ({ status: 500, body: {} }) });
   check('no native select is left', t.qa('#wsPage select').length === 0);
   const filters = t.qa('#wsPage [data-ins-filter]');
-  check('six filters, buttons that open a list, each named by its label and its choice', filters.length === 6 && filters.every((b) =>
+  check('three filters, buttons that open a list, each named by its label and its choice', filters.length === 3 && filters.every((b) =>
     b.tagName === 'BUTTON' && b.getAttribute('aria-haspopup') === 'listbox' && b.getAttribute('aria-expanded') === 'false' &&
     b.getAttribute('aria-labelledby') === `${b.id}Label ${b.id}Value` && !!t.q(`#${b.id}Label`) && !!t.q(`#${b.id}Value`)));
   check('none is a blue primary; each is rounded on the theme', filters.every((b) => !/bg-primary/.test(b.className) &&
     /rounded-\[10px\]/.test(b.className) && /bg-frosted-blue\/\[0\.07\]/.test(b.className)));
-  check('the history failed alone', !!t.q('#insHistory [data-ins-failed]') && t.qa('[data-ins-played]').length === 4 && t.qa('[data-ins-user]').length === 3);
+  check('the history failed alone', !!t.q('#insHistory [data-ins-failed]') && t.qa('[data-ins-played]').length === 4 && t.qa('[data-ins-person]').length === 3);
   await pick(t, 'insHistoryMedia', 'web');
   check('media with nothing read draws nothing and asks nothing', !!t.q('#insHistory [data-ins-failed]') && t.net.urls('/api/admin/insights/history').length === 1);
 });
 
 await run('Kavita’s reading minutes show where ebook time does, as Kavita’s count', async (make) => {
   const t = await mounted(make);
-  check('in a person’s row', rr(t.text(`[data-ins-person="${SAM}"]`)).includes('45 min reading in 30 days, by Kavita’s count'));
-  check('in Habits', rr(t.text('[data-ins-split] [data-ins-kavita]')) === 'Reading ebooks in the same period: 2 hr, by Kavita’s count.');
+  check('in a person’s row', rr(t.text(`[data-ins-person="${KIM}"] [data-ins-kind="ebook"]`)) === 'Ebooks3 hr' && rr(t.text('#insPeople')).includes('Ebook time is the reading Kavita measured.'));
+  check('in the period’s totals', rr(t.text('[data-ins-legend]')).includes('Ebooks (Kavita’s count)2 hr'));
   t.q(`[data-ins-person="${SAM}"]`).click();
   await flush();
   check('in the person’s totals', rr(t.text('[data-ins-totals]')).includes('Reading ebooks, Kavita’s count1 hr 30 min'), rr(t.text('[data-ins-totals]')));
@@ -806,45 +929,46 @@ await run('Right now names the Plex app and the page being read', async (make) =
 
 await run('a filter’s list: themed, keyboard, Escape, and the focus back on its button', async (make) => {
   const t = await mounted(make);
-  const btn = t.q('#insHistoryPeriod');
+  const btn = t.q('#insHistoryPerson');
   btn.focus();
   btn.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   await flush();
-  const layer = menuOf(t, 'insHistoryPeriod');
+  const layer = menuOf(t, 'insHistoryPerson');
   const list = layer && layer.querySelector('[role="listbox"]');
   check('the arrow key opens the list, on the frosted surface, rounded', !!list && !!layer.querySelector('.ws-frost') &&
     /rounded-/.test(layer.querySelector('.ws-frost').className));
   check('the button says it is open and which list it opened', btn.getAttribute('aria-expanded') === 'true' && btn.getAttribute('aria-controls') === list.id);
-  check('the list is named by the filter’s label', list.getAttribute('aria-labelledby') === 'insHistoryPeriodLabel');
+  check('the list is named by the filter’s label', list.getAttribute('aria-labelledby') === 'insHistoryPersonLabel');
   check('the list has the focus, on the choice in use', t.doc.activeElement === list &&
-    t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === '30d');
+    t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === '');
   check('the choice in use is marked for everyone, not by colour alone', list.querySelectorAll('[aria-selected="true"]').length === 1 &&
     list.querySelector('[aria-selected="true"] .material-symbols-outlined').textContent === 'check');
   const key = (k) => list.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: k, bubbles: true }));
   key('ArrowDown');
-  check('down moves the highlight', t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === '90d');
+  check('down moves the highlight', t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === ODD);
   key('End');
-  check('End goes to the last', t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === 'all');
-  key('l');
-  check('a letter jumps to a choice that starts with it', t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === '7d');
+  check('End goes to the last', t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === SAM);
+  key('Home');
+  key('s');
+  check('a letter jumps to a choice that starts with it', t.q('#' + list.getAttribute('aria-activedescendant')).getAttribute('data-value') === SAM);
   key('Enter');
   await flush();
-  check('Enter picks it and asks again', /period=7d/.test(t.net.urls('/api/admin/insights/history')[1] || ''));
-  check('the list is gone and the button says the choice', !menuOf(t, 'insHistoryPeriod') && btn.getAttribute('aria-expanded') === 'false' &&
-    rr(t.text('#insHistoryPeriodValue')) === 'Last 7 days');
+  check('Enter picks it and asks again', new RegExp(`person=${SAM}`).test(t.net.urls('/api/admin/insights/history')[1] || ''));
+  check('the list is gone and the button says the choice', !menuOf(t, 'insHistoryPerson') && btn.getAttribute('aria-expanded') === 'false' &&
+    rr(t.text('#insHistoryPersonValue')) === 'Sam');
   check('the focus is back on the button', t.doc.activeElement === btn);
   btn.click();
   await flush();
-  const again = menuOf(t, 'insHistoryPeriod');
+  const again = menuOf(t, 'insHistoryPerson');
   again.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await flush();
-  check('Escape closes it without a change, the focus back on the button', !menuOf(t, 'insHistoryPeriod') &&
+  check('Escape closes it without a change, the focus back on the button', !menuOf(t, 'insHistoryPerson') &&
     t.net.urls('/api/admin/insights/history').length === 2 && t.doc.activeElement === btn);
-  t.q('#insTopPlayedPeriod').click();
+  t.q('#insTopPlayedPerson').click();
   await flush();
   t.q('#insHistoryMedia').click();
   await flush();
-  check('one list open at a time', !menuOf(t, 'insTopPlayedPeriod') && !!menuOf(t, 'insHistoryMedia'));
+  check('one list open at a time', !menuOf(t, 'insTopPlayedPerson') && !!menuOf(t, 'insHistoryMedia'));
   t.q('#insHistoryMedia').click();
   await flush();
   check('its button closes it again', !menuOf(t, 'insHistoryMedia'));
@@ -853,7 +977,7 @@ await run('a filter’s list: themed, keyboard, Escape, and the focus back on it
 await run('Never opened: the newest ten, then the rest on asking', async (make) => {
   const many = Array.from({ length: 14 }, (_, i) => ({ book_id: 100 + i, title: 'Book ' + i, author: 'A', added_at: '2026-10-01T00:00:00.000Z' }));
   const t = await mounted(make, { books: () => ({ body: Object.assign({}, BOOKS_ANSWER, { never_opened: { count: 14, items: many } }) }) });
-  const rows = () => t.qa('#insNeverList > li').filter((li) => !li.classList.contains('hidden')).length;
+  const rows = () => t.qa('#insNeverList > li').filter((li) => !li.classList.contains('!hidden')).length;
   check('ten show', t.qa('#insNeverList > li').length === 14 && rows() === 10);
   check('all of them are counted', rr(t.text('[data-ins-never-count]')) === '14 books, newest first.');
   const more = t.q('[data-ins-never-more]');
@@ -904,7 +1028,7 @@ await run('a filter opened by a click hands focus back to its own button, where 
       return handle;
     }
   };
-  t.q('#insTopPlayedPeriod').focus();
+  t.q('#insTopPlayedPerson').focus();
   const btn = t.q('#insHistoryMedia');
   btn.click();          // as in Safari, the click leaves the focus where it was
   await flush();
@@ -921,7 +1045,9 @@ await run('a filter opened by a click hands focus back to its own button, where 
 await run('Audiobook access: who can’t open audiobooks, folded, then shown', async (make) => {
   const t = await mounted(make);
   const sec = t.q('#insAccess');
-  check('it sits right under Right now', sec.previousElementSibling && sec.previousElementSibling.id === 'insNow');
+  check('someone can’t listen: it leads the page, above Right now, with its lists open', t.q('#insTop').firstElementChild === sec && sec.nextElementSibling.id === 'insNow' &&
+    t.q('#insAccess [data-ins-access-layout]').getAttribute('data-ins-access-layout') === 'wide' && !t.q('[data-ins-access-fold]') &&
+    !t.q('[data-ins-access-refusals]').classList.contains('hidden'));
   check('one read, through the page’s path', t.net.urls('/api/admin/insights/audiobook-access').join() === '/api/admin/insights/audiobook-access');
   check('not busy', sec.getAttribute('aria-busy') === 'false');
   const head = rr(t.text('#insAccess [data-ins-access-state="missing"]'));
@@ -979,6 +1105,8 @@ await run('Audiobook access: Check again asks Plex afresh through the one read, 
   check('the all clear: quiet, no dot', rr(t.text('[data-ins-access-state="clear"]')) === 'Everyone on your Plex can open audiobooksAll 9 people have the audiobook library in Plex.' &&
     !t.q('#insAccess .ws-light-warn') && !t.q('[data-ins-access-who]'));
   check('checked just now', rr(t.text('#insAccess')).includes('Checked just now'));
+  check('all is well: it goes back under Right now, as one strip', t.q('#insTop').firstElementChild.id === 'insNow' && t.q('#insTop').lastElementChild.id === 'insAccess' &&
+    t.q('#insAccess [data-ins-access-layout]').getAttribute('data-ins-access-layout') === 'strip');
   check('focus stays on Check again', t.doc.activeElement === t.q('[data-ins-access-check]'));
   fail = true;
   const again = t.q('[data-ins-access-check]');
@@ -1025,10 +1153,10 @@ await run('Audiobook access: Check again when Plex is down keeps the drawn answe
   btn.focus();
   btn.click();
   await flush();
-  u.q('#insHistoryPeriod').focus();
+  u.q('#insHistoryMedia').focus();
   slow.resolve();
   await flush();
-  check('a slow answer leaves focus where the user moved it', u.doc.activeElement === u.q('#insHistoryPeriod'));
+  check('a slow answer leaves focus where the user moved it', u.doc.activeElement === u.q('#insHistoryMedia'));
   check('and still draws', !!u.q('[data-ins-access-state="clear"]'));
 
   const first = await mounted(make, { access: () => ({ body: down }) });
@@ -1075,7 +1203,71 @@ await run('Audiobook access: player off, Plex unavailable, nothing yet, and a fa
 
   const broke = await mounted(make, { access: () => ({ status: 500, body: {} }) });
   check('a failed read is the page’s own Try again', rr(broke.text('#insAccess [data-ins-failed]')).startsWith('This part couldn’t load.'));
-  check('and the sections below still drew', broke.qa('[data-ins-person]').length === 2);
+  check('and the sections below still drew', broke.qa('[data-ins-person]').length === 3);
+});
+
+await run('Audiobook access: all is well is one quiet strip, each list behind its count', async (make) => {
+  const well = Object.assign({}, ACCESS_ANSWER, { share: { state: 'ok', total: 9, unknown: 0, missing: [], checked_at: new Date(Date.now() - 4 * M).toISOString() },
+    refusals: [] });
+  const t = await mounted(make, { access: () => ({ body: well }) });
+  check('under Right now', t.q('#insTop').firstElementChild.id === 'insNow' && t.q('#insNow').nextElementSibling.id === 'insAccess');
+  check('the approved words, no dot', rr(t.text('[data-ins-access-state="clear"]')) === 'Everyone on your Plex can open audiobooksAll 9 people have the audiobook library in Plex.' &&
+    !t.q('#insAccess .ws-light'));
+  check('checked, and Check again, under the words', rr(t.text('#insAccess')).includes('Checked 4 min ago') && !!t.q('[data-ins-access-check]'));
+  const none = t.q('[data-ins-access-fold="refusals"]');
+  check('no one turned away: said on the strip, nothing to open', none.tagName === 'P' && rr(none.textContent) === 'Turned awayNo one');
+  const fold = t.q('[data-ins-access-fold="listeners"]');
+  const heard = t.q('[data-ins-access-listeners]');
+  check('who listened: a count that opens its list', fold.tagName === 'BUTTON' && rr(fold.textContent) === 'Listened on the site5 peopleexpand_more' &&
+    fold.getAttribute('aria-expanded') === 'false' && fold.getAttribute('aria-controls') === heard.id && !/bg-primary/.test(fold.className));
+  check('both lists start put away', heard.classList.contains('hidden') && t.q('[data-ins-access-refusals]').classList.contains('hidden') &&
+    heard.parentNode.classList.contains('hidden'));
+  fold.click();
+  check('the count opens its list under the strip', !heard.classList.contains('hidden') && !heard.parentNode.classList.contains('hidden') &&
+    fold.getAttribute('aria-expanded') === 'true' && rr(fold.textContent).endsWith('expand_less') &&
+    rr(heard.textContent).includes('5 people have played an audiobook in the web player.') && heard.querySelectorAll('li').length === 5);
+  t.q('[data-ins-access-check]').click();
+  await flush();
+  check('an opened list stays open across Check again', !t.q('[data-ins-access-listeners]').classList.contains('hidden') &&
+    t.q('[data-ins-access-fold="listeners"]').getAttribute('aria-expanded') === 'true');
+  t.q('[data-ins-access-fold="listeners"]').click();
+  check('and closes again', t.q('[data-ins-access-listeners]').classList.contains('hidden') && t.q('[data-ins-access-listeners]').parentNode.classList.contains('hidden'));
+});
+
+await run('a later visit in the same document starts in the shape the page had: who leads, and how tall each block was', async (make) => {
+  const well = Object.assign({}, ACCESS_ANSWER, { share: { state: 'ok', total: 9, unknown: 0, missing: [], checked_at: new Date().toISOString() } });
+  // Heights as a browser would measure them (happy-dom lays nothing out).
+  const tall = (t, px) => Object.defineProperty(t.win.HTMLElement.prototype, 'offsetHeight', { get() { return this.closest && this.closest('#insPeople') ? px : 0; }, configurable: true });
+  const a = make({ routes: routes() });
+  tall(a, 640);
+  const m = a.mount();
+  await a.clock.advance(1600);
+  await m;
+  check('someone can’t listen: Audiobook access leads', a.q('#insTop').firstElementChild.id === 'insAccess');
+
+  const slow = deferred();
+  const later = (body) => () => slow.promise.then(() => ({ body }));
+  const b = make({ routes: routes({ access: later(well), people: later(PEOPLE_ANSWER), topUsers: later(TOP_USERS_ANSWER) }) });
+  tall(b, 300);
+  const n = b.mount();
+  await flush();
+  check('the next visit: before any answer, it is where it was', b.q('#insTop').firstElementChild.id === 'insAccess' && b.q('#insAccess').getAttribute('aria-busy') === 'true');
+  check('and a skeleton is as tall as its block was', b.q('#insPeople [data-ins-body] .skel').style.height === '640px', b.q('#insPeople [data-ins-body] .skel').style.height);
+  check('a block whose height was not measured keeps its written skeleton', b.q('#insBooks [data-ins-body] .skel').style.height === '');
+  slow.resolve();
+  await b.clock.advance(1600);
+  await n;
+  check('all is well now: it goes back under Right now', b.q('#insTop').firstElementChild.id === 'insNow');
+
+  const wait = deferred();
+  const c = make({ routes: routes({ access: () => wait.promise.then(() => ({ body: well })), people: () => wait.promise.then(() => ({ body: PEOPLE_ANSWER })) }) });
+  const o = c.mount();
+  await flush();
+  check('and the visit after starts from that', c.q('#insTop').firstElementChild.id === 'insNow' && c.q('#insPeople [data-ins-body] .skel').style.height === '300px');
+  wait.resolve();
+  await c.clock.advance(1600);
+  await o;
+  check('nothing is kept in the browser for it', c.win.localStorage.getItem('webservarr:insights:shape') === null);
 });
 
 console.log(`insights page: ${total - failed}/${total} checks pass`);

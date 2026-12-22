@@ -514,7 +514,20 @@ html { scroll-behavior: smooth; scroll-padding-top: 88px; }
             </div>
           </fieldset>
         </div>
-        <p class="kit-src">Toggle buttons (<code>aria-pressed</code>): Insights period, app/static/insights.html:128. Radio pills (one value, arrow keys move): status panel range, theme.css:746 <code>.ws-sp-segs</code>.</p>
+        <p class="kit-src">Toggle buttons (<code>aria-pressed</code>): Insights period, app/static/insights.html <code>#insPeriod</code>. Radio pills (one value, arrow keys move): status panel range, theme.css:746 <code>.ws-sp-segs</code>.</p>
+      </div>
+
+      <div class="kit-spec">
+        <div class="kit-spec-head"><h3 class="kit-h3">Tabs</h3><span class="kit-tag kit-tag--have"><span class="material-symbols-outlined" aria-hidden="true">check</span>Existing</span></div>
+        <div class="kit-stack">
+          <div id="kitTabs" role="tablist" aria-label="How books are doing" class="flex w-fit max-w-full gap-1 overflow-x-auto rounded-[12px] border border-frosted-blue/15 p-1 self-start">
+            <button type="button" role="tab" aria-selected="true" tabindex="0" class="inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"><span>Abandoned</span><span class="font-normal tabular-nums text-frosted-blue/70">7</span></button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"><span>Finish rate</span><span class="font-normal tabular-nums text-frosted-blue/70">3</span></button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"><span>Never opened</span><span class="font-normal tabular-nums text-frosted-blue/70">212</span></button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"><span>Requested then read</span><span class="font-normal tabular-nums text-frosted-blue/70">6</span></button>
+          </div>
+        </div>
+        <p class="kit-src">Lists that replace each other, each tab with its count (<code>role="tab"</code>, <code>aria-selected</code>, arrow keys): Insights &gt; Books, pages/insights.js <code>drawBooks</code>.</p>
       </div>
     </div>
   </section>
