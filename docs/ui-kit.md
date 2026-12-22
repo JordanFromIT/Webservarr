@@ -181,8 +181,10 @@ One list at a time out of a few, each tab saying how many it holds, so an empty 
 `drawBooks`, class string `TAB`).
 
 - `role="tablist"` with an `aria-label`, in the toggle group's box: `flex w-fit max-w-full gap-1
-  overflow-x-auto rounded-[12px] border border-frosted-blue/15 p-1`. On a phone the row scrolls
-  sideways inside its own box, never the page.
+  overflow-x-auto rounded-[12px] border border-frosted-blue/15 p-1 ws-hide-scrollbar`. On a phone the
+  row scrolls sideways inside its own box, never the page, and the chosen tab is brought into sight
+  with 32px of its neighbour (`showTab`), so a cut-off tab always says there is more. Hide the bar with
+  `.ws-hide-scrollbar` (theme.css), not a `scrollbar-width` utility: inside `.ws-frost` that one loses.
 - Each `button[role="tab"]`: `inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3
   text-[14px] font-semibold text-frosted-blue/80 aria-selected:bg-frosted-blue/15
   aria-selected:text-frosted-blue`, the focus ring drawn inside (`-outline-offset-2`). The count is a

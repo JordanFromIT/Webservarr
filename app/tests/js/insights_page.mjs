@@ -938,6 +938,27 @@ await run('People: a picture whatever the period, and a long title gives way to 
   check('and what follows it is outside the cut, and never shrinks', !title.contains(title.nextElementSibling) && title.nextElementSibling.classList.contains('shrink-0'));
 });
 
+await run('Books tabs: no scrollbar, and the chosen tab in sight after a choice and after a redraw', async (make) => {
+  const t = await mounted(make);
+  // happy-dom has no layout: four tabs 150px wide in a row 320px wide, placed by its scroll.
+  t.win.HTMLElement.prototype.getBoundingClientRect = function () {
+    const row = this.getAttribute('role') === 'tablist' ? this : this.closest('[role="tablist"]');
+    if (!row) return { left: 0, right: 0 };
+    if (this === row) return { left: 0, right: 320 };
+    const left = Array.from(row.children).indexOf(this) * 150 - row.scrollLeft;
+    return { left, right: left + 150 };
+  };
+  const row = () => t.q('#insBooks [role="tablist"]');
+  check('the theme’s own hidden scrollbar (a utility loses to .ws-frost)', row().classList.contains('ws-hide-scrollbar') && !/scrollbar-width/.test(row().className));
+  t.q('#insBooksTab-never').click();
+  check('chosen, it comes in with an edge of the next', row().scrollLeft === 162, row().scrollLeft);
+  t.q('[data-period="90d"]').click();
+  await flush();
+  check('a new period draws the row again: still in sight', t.q('#insBooksTab-never').getAttribute('aria-selected') === 'true' && row().scrollLeft === 162, row().scrollLeft);
+  t.q('#insBooksTab-finish').click();
+  check('and back, with an edge of the one before', row().scrollLeft === 118, row().scrollLeft);
+});
+
 await run('People: the period asks again for time only, people with none in it stay listed, and more than a few fold', async (make) => {
   let answer = TOP_USERS_ANSWER;
   const many = Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1).repeat(24), name: 'P' + i, last_active: hoursAgo(i + 1), last_what: 'reading', current: [] }));

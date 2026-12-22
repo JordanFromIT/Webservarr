@@ -117,6 +117,8 @@ const MID = 560;
 const SEG = 'ws-lift h-9 min-w-0 flex-1 rounded-[9px] px-1 text-[13px] font-semibold text-frosted-blue/80 aria-pressed:bg-frosted-blue/15 aria-pressed:text-frosted-blue ' + FOCUS;
 // A tab (docs/ui-kit.md, Tabs): the same box, its chosen one marked by aria-selected.
 const TAB = 'inline-flex h-9 shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold text-frosted-blue/80 hover:bg-frosted-blue/[0.07] aria-selected:bg-frosted-blue/15 aria-selected:text-frosted-blue ' + FOCUS_IN;
+// How much of the tab beside the chosen one stays in sight (showTab).
+const TAB_PEEK = 32;
 // How a tab came to be chosen (drawBooks).
 const AS_BUILT = 0;
 const BY_CLICK = 1;
@@ -547,8 +549,9 @@ export async function mount(ctx) {
 
   /** One section's read (an address, or a function that reads): the answer
       replaces its body in one write, in the page's top-down order
-      (WS.arrive); a failure replaces it with Try again. */
-  function load(sectionId, arriveKey, url, draw) {
+      (WS.arrive); a failure replaces it with Try again. `placed` runs once
+      the drawn body is on the page (for what needs its size). */
+  function load(sectionId, arriveKey, url, draw, placed) {
     const gen = (state.gen[sectionId] || 0) + 1;
     state.gen[sectionId] = gen;
     function current() { return !signal.aborted && gen === state.gen[sectionId]; }
@@ -558,6 +561,7 @@ export async function mount(ctx) {
       WS.arrive(arriveKey, function () {
         if (!current()) return;
         setBody(sectionId, draw(data && typeof data === 'object' ? data : {}));
+        if (placed) placed();
         keepShape(sectionId);
       });
     }, function (err) {
@@ -565,7 +569,7 @@ export async function mount(ctx) {
       WS.arrive(arriveKey, function () {
         if (!current()) return;
         sourcesDown(sectionId, []);
-        setBody(sectionId, failed(function () { load(sectionId, arriveKey, url, draw); }));
+        setBody(sectionId, failed(function () { load(sectionId, arriveKey, url, draw, placed); }));
       });
     });
   }
@@ -1912,6 +1916,7 @@ export async function mount(ctx) {
     const req = data.requested && typeof data.requested === 'object' ? data.requested : {};
     const items = Array.isArray(req.items) ? req.items.filter(Boolean) : [];
     if (tab) tab.textContent = num(req.total).toLocaleString();
+    showTab();                   // its count made the last tab wider
     if (!num(req.total)) {
       pane.appendChild(emptyLine('No book requests in this period.', (data.tracking || {}).requests));
       return;
@@ -1928,6 +1933,21 @@ export async function mount(ctx) {
     pane.appendChild(list);
     const rest = more(list, LIST_SHOWN, 'requested');
     if (rest) pane.appendChild(rest);
+  }
+
+  /** On a phone the row of tabs scrolls sideways: the chosen one comes fully
+      into it, with an edge of the tab beside it, so the row still says there
+      is more. Only the row moves, never the page. */
+  function showTab() {
+    const tab = root.querySelector('#insBooks [role="tab"][aria-selected="true"]');
+    if (!tab) return;
+    const row = tab.parentNode;
+    const box = row.getBoundingClientRect();
+    const at = tab.getBoundingClientRect();
+    const before = at.left - TAB_PEEK - box.left;
+    const after = at.right + TAB_PEEK - box.right;
+    if (before < 0) row.scrollLeft += before;
+    else if (after > 0) row.scrollLeft += after;
   }
 
   /** Four lists, one at a time (tabs, docs/ui-kit.md): each tab says how many
@@ -2030,7 +2050,7 @@ export async function mount(ctx) {
       ['requested', 'Requested then read', '', asked]
     ];
     if (!tabs.some(function (t) { return t[0] === state.booksTab; })) state.booksTab = 'abandoned';
-    const bar = el('div', 'flex w-fit max-w-full gap-1 overflow-x-auto rounded-[12px] border border-frosted-blue/15 p-1 [scrollbar-width:none]');
+    const bar = el('div', 'flex w-fit max-w-full gap-1 overflow-x-auto rounded-[12px] border border-frosted-blue/15 p-1 ws-hide-scrollbar');
     bar.setAttribute('role', 'tablist');
     bar.setAttribute('aria-label', 'How books are doing');
     const buttons = [];
@@ -2044,9 +2064,8 @@ export async function mount(ctx) {
         t[3].classList.toggle('hidden', !on);
         if (!on || how === AS_BUILT) return;
         if (how === BY_KEY) buttons[i].focus();
-        // On a phone the row of tabs scrolls sideways: the chosen one comes fully into it.
-        if (typeof buttons[i].scrollIntoView === 'function') buttons[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
       });
+      if (how !== AS_BUILT) showTab();
     }
     tabs.forEach(function (t, i) {
       const b = el('button', TAB);
@@ -2294,7 +2313,7 @@ export async function mount(ctx) {
 
   function loadBooks() {
     const url = API + 'books?period=' + period();
-    return load('insBooks', 'ins-books', function () { return readKept(url); }, drawBooks);
+    return load('insBooks', 'ins-books', function () { return readKept(url); }, drawBooks, showTab);
   }
 
   const FOLLOWS = ['insPeople', 'insHistory', 'insTrends', 'insHeat', 'insTopPlayed', 'insBooks'];
