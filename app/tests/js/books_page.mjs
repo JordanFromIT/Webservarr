@@ -301,9 +301,6 @@ async function run(name, fn) {
 
 // ---------------------------------------------------------------------------
 
-// The tour holds Continue for 5 s on each step (nextDelay): tests release it.
-const goNext = (b) => { b.disabled = false; b.click(); };
-
 await run('the skeleton holds the grid, then the books replace it', async (make) => {
   const slow = deferred();
   const t = make({ routes: (net) => {
@@ -2479,7 +2476,9 @@ await run('the guide: four short steps, in the order a person meets them, each o
   for (let i = 0; i < 4; i++) {
     titles.push(tourTitle(t));
     asked.push(t.doc.getElementById('tourBody').textContent);
-    goNext(t.doc.getElementById('tourNext'));
+    const btn = t.doc.getElementById('tourNext');
+    check(`step ${i + 1}: its button works at once, with no count`, !btn.disabled && btn.textContent === (i === 3 ? 'Got it' : 'Continue'), btn.textContent);
+    t.doc.getElementById('tourNext').click();
     await t.clock.advance(10);
   }
   check('search, Continue, the chips, then opening a book', titles.join('|') === 'Find a book|Pick up where you left off|Ebooks, audiobooks or both|Open a book', titles);
@@ -2583,7 +2582,7 @@ await run('the guide: with nothing in progress the Continue step still points at
   // A box with a size, so the step has something to point at (the test window lays nothing out).
   sec.getBoundingClientRect = () => ({ left: 0, top: 200, right: 600, bottom: 260, width: 600, height: 60, x: 0, y: 200 });
   sec.scrollIntoView = () => {};
-  goNext(t.doc.getElementById('tourNext'));
+  t.doc.getElementById('tourNext').click();
   await new Promise((r) => setTimeout(r, 450));   // the engine places the bubble after the scroll settles (a real timer)
   check('step two is the Continue step', tourTitle(t) === 'Pick up where you left off');
   check('so the spotlight is on the section, not the middle of the page', !t.doc.getElementById('tourSpotlight').classList.contains('tour-spotlight-empty'));
@@ -2634,7 +2633,6 @@ await run('T5H2: typing in the search box during the guide is the person\'s: the
   editable.dispatchEvent(e3);
   check('an editable box too', e3.defaultPrevented === false && tourTitle(t) === 'Find a book');
   // Everywhere else the arrows still turn the guide (the reader's guide works the same).
-  t.doc.getElementById('tourNext').disabled = false;   // past the 5 s hold
   const e4 = new t.win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
   t.doc.body.dispatchEvent(e4);
   check('on the page the right arrow goes on a step and is taken', e4.defaultPrevented === true && tourTitle(t) === 'Pick up where you left off', tourTitle(t));
@@ -2907,9 +2905,9 @@ await run('CLS: a library slower than the wait brings in the toolbar alone, only
 //
 // Everyone who opens Books gets a window over the whole page (the page's
 // books_notice says "window" until the account has Don't show again, "off").
-// Okay works after 15 seconds and closes it for this visit only; Don't show
-// again works after 30 and turns it off for the account. Nothing closes it
-// before Okay works. Run with the real ui.js (WSUI.modal and its hold).
+// Okay works after 10 seconds and closes it for this visit only; with the
+// Don't show again box ticked it also turns it off for the account. Nothing
+// closes it before Okay works, and the box alone does nothing. Run with the real ui.js (WSUI.modal and its hold).
 
 const UI_SRC = readFileSync(join(STATIC, 'js/ui.js'), 'utf8');
 const LOADER = readFileSync(join(STATIC, 'js/theme-loader.js'), 'utf8');
@@ -2975,7 +2973,7 @@ function noticeRoutes(statuses = [200]) {
 const posts = (t) => t.net.calls.filter((c) => c.url === NOTICE_URL).map((c) => ({ method: c.init.method, body: JSON.parse(c.init.body) }));
 const windowOn = (t) => !t.q('#booksNoticeWindow').hidden;
 const okayBtn = (t) => t.q('#booksNoticeWindowOkay');
-const offBtn = (t) => t.q('#booksNoticeWindowOff');
+const offBox = (t) => t.q('#booksNoticeWindowOff');
 // Okay's own label (its nudge sits beside it, aria-hidden, shown by the CSS).
 const okayText = (t) => t.q('#booksNoticeWindowOkay [data-books-notice-label]').textContent;
 const NUDGE = 'Go back up and read the message!';
@@ -3005,50 +3003,46 @@ await run('the window: every visit opens it over the whole page, a modal named b
   check('the three problems as a list', words.querySelectorAll('ul.bn-list > li').length === 3);
   check('no line about what is seen here', !/So I can keep improving it/.test(words.textContent));
   check('the Tickets page is words here, not a link: the window has no way out but its buttons', !words.querySelector('a') && /on the Tickets page with/.test(words.textContent));
-  const [off, okay] = t.qa('#booksNoticeBox .bn-window-foot button');
-  check('two buttons side by side at its foot: Don\'t show again (quiet), then Okay (the one blue primary)', off === offBtn(t) && okay === okayBtn(t) &&
-    off.type === 'button' && okay.type === 'button' && off.classList.contains('bn-count-quiet') && !okay.classList.contains('bn-count-quiet'));
+  const okay = okayBtn(t);
+  check('one button at its foot, Okay (the blue primary), after the Don\'t show again box', t.qa('#booksNoticeBox button').length === 1 &&
+    t.q('#booksNoticeBox .bn-window-foot button') === okay && okay.type === 'button' && inOrder(t, '#booksNoticeWindowOff', '#booksNoticeWindowOkay'));
   check('Okay is dimmed but focusable (aria-disabled, not disabled), the count unread', okay.getAttribute('aria-disabled') === 'true' &&
-    !okay.disabled && okayText(t) === 'Okay\u00a0(30)' && okay.querySelector('[data-books-notice-count]').getAttribute('aria-hidden') === 'true');
-  check('Don\'t show again too, with its own, longer count', off.getAttribute('aria-disabled') === 'true' &&
-    !off.disabled && off.textContent === 'Don\'t show again\u00a0(45)' && off.querySelector('[data-books-notice-count]').getAttribute('aria-hidden') === 'true');
-  check('both fills sweep', okay.classList.contains('is-running') && off.classList.contains('is-running'));
+    !okay.disabled && okayText(t) === 'Okay\u00a0(10)' && okay.querySelector('[data-books-notice-count]').getAttribute('aria-hidden') === 'true');
+  const off = offBox(t);
+  check('Don\'t show again is a real checkbox named by its label, not ticked, with no wait', off.tagName === 'INPUT' && off.type === 'checkbox' && !off.checked &&
+    !off.disabled && !off.hasAttribute('aria-disabled') && off.closest('label').textContent === 'Don\'t show again');
+  check('Okay\'s fill sweeps', okay.classList.contains('is-running'));
   check('nothing is kept on opening', posts(t).length === 0 && t.win.sessionStorage.getItem(SESSION_KEY) === null);
   await t.clock.advance(400);
-  check('the counts are said once', t.text('#booksNoticeSay') === 'Okay will work in 30 seconds, and Don\u2019t show again in 45.', t.text('#booksNoticeSay'));
+  check('the wait is said once', t.text('#booksNoticeSay') === 'Okay will work in 10 seconds.', t.text('#booksNoticeSay'));
   await t.clock.advance(1600);
   await m;
-  check('and the numbers count down', okayText(t) === 'Okay\u00a0(28)' && off.textContent === 'Don\'t show again\u00a0(43)', [okayText(t), off.textContent]);
+  check('and the number counts down', okayText(t) === 'Okay\u00a0(8)', okayText(t));
   await finish(t);
 });
 
-await run('the window: nothing closes it for 30 seconds, then Okay closes it for this visit only', async (make) => {
+await run('the window: nothing closes it for 10 seconds, then Okay closes it for this visit only', async (make) => {
   const t = visitWith(make);
   t.mount();
   await t.clock.advance(6000);
-  check('six seconds in: "Okay\u00a0(24)"', okayText(t) === 'Okay\u00a0(24)', okayText(t));
+  check('six seconds in: "Okay\u00a0(4)"', okayText(t) === 'Okay\u00a0(4)', okayText(t));
   escape(t);
   check('Escape does nothing', windowOn(t));
   t.click('[data-books-notice-veil]');
   check('a click outside does nothing', windowOn(t));
   t.click('#booksNoticeWindowOkay');
   check('Okay does nothing', windowOn(t) && posts(t).length === 0);
-  t.click('#booksNoticeWindowOff');
-  check('Don\'t show again does nothing', windowOn(t) && posts(t).length === 0);
   // Tab stays inside: from Okay (the last) back to the first control.
   okayBtn(t).focus();
   t.doc.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
-  check('focus is trapped in the window', t.q('#booksNoticeBox').contains(t.doc.activeElement));
-  await t.clock.advance(23000);
-  check('29 seconds in, still nothing', okayText(t) === 'Okay\u00a0(1)' && okayBtn(t).getAttribute('aria-disabled') === 'true');
+  check('focus is trapped in the window', t.doc.activeElement !== okayBtn(t) && t.q('#booksNoticeBox').contains(t.doc.activeElement));
+  await t.clock.advance(3000);
+  check('9 seconds in, still nothing', okayText(t) === 'Okay\u00a0(1)' && okayBtn(t).getAttribute('aria-disabled') === 'true');
   escape(t);
   check('and Escape still does nothing', windowOn(t));
   await t.clock.advance(1000);
-  check('after 30 seconds Okay works: no count, not dimmed, the fill done', !okayBtn(t).hasAttribute('aria-disabled') &&
+  check('after 10 seconds Okay works: no count, not dimmed, the fill done', !okayBtn(t).hasAttribute('aria-disabled') &&
     okayText(t) === 'Okay' && !okayBtn(t).classList.contains('is-running'));
-  check('Don\'t show again still counts', offBtn(t).getAttribute('aria-disabled') === 'true' && offBtn(t).textContent === 'Don\'t show again\u00a0(15)', offBtn(t).textContent);
-  t.click('#booksNoticeWindowOff');
-  check('and still does nothing', windowOn(t) && posts(t).length === 0);
   t.click('#booksNoticeWindowOkay');
   await t.clock.advance(50);
   check('Okay closes it', !windowOn(t) && !t.doc.documentElement.hasAttribute('data-books-notice-open') && !t.doc.documentElement.hasAttribute('data-books-notice-gutter'));
@@ -3064,7 +3058,7 @@ await run('the window: nothing closes it for 30 seconds, then Okay closes it for
 await run('the window: Escape or a click outside close it like Okay, once Okay works', async (make) => {
   const esc = visitWith(make);
   esc.mount();
-  await esc.clock.advance(29000);
+  await esc.clock.advance(9000);
   escape(esc);
   check('not before the count is done', windowOn(esc));
   await esc.clock.advance(1000);
@@ -3073,24 +3067,49 @@ await run('the window: Escape or a click outside close it like Okay, once Okay w
   check('Escape closes it once Okay works, and keeps nothing', !windowOn(esc) && posts(esc).length === 0 && esc.win.sessionStorage.getItem(SESSION_KEY) === null);
   const out = visitWith(make);
   out.mount();
-  await out.clock.advance(30000);
+  await out.clock.advance(10000);
   out.click('[data-books-notice-veil]');
   await out.clock.advance(50);
   check('a click outside closes it too, and keeps nothing', !windowOn(out) && posts(out).length === 0);
   await finish(esc, out);
 });
 
-await run('the window: Don\'t show again works after 45 seconds, closes it and turns it off for the account', async (make) => {
+await run('the window: the Don\'t show again box works during the wait, and does nothing until Okay', async (make) => {
+  const t = visitWith(make);
+  t.mount();
+  await t.clock.advance(1000);
+  const label = offBox(t).closest('label');
+  label.click();
+  check('ticked by its words, one second in', offBox(t).checked);
+  label.click();
+  check('and unticked again', !offBox(t).checked);
+  offBox(t).click();
+  check('ticked by the box itself', offBox(t).checked);
+  check('Okay still counts on', okayText(t) === 'Okay\u00a0(9)' && okayBtn(t).getAttribute('aria-disabled') === 'true');
+  t.click('#booksNoticeWindowOkay');
+  check('ticking does not let Okay through early', windowOn(t) && posts(t).length === 0);
+  await t.clock.advance(20000);
+  check('the box alone never closes it, sends or keeps anything', windowOn(t) && posts(t).length === 0 && t.win.sessionStorage.getItem(SESSION_KEY) === null);
+  escape(t);
+  await t.clock.advance(50);
+  check('Escape with it ticked is not Okay: closed for this visit only', !windowOn(t) && posts(t).length === 0 && t.win.sessionStorage.getItem(SESSION_KEY) === null);
+  const undone = visitWith(make);
+  undone.mount();
+  offBox(undone).click();
+  offBox(undone).click();
+  await undone.clock.advance(10000);
+  undone.click('#booksNoticeWindowOkay');
+  await undone.clock.advance(50);
+  check('ticked then unticked, Okay sends nothing', !windowOn(undone) && posts(undone).length === 0 && undone.win.sessionStorage.getItem(SESSION_KEY) === null);
+  await finish(t, undone);
+});
+
+await run('the window: Okay with Don\'t show again ticked closes it and turns it off for the account', async (make) => {
   const t = visitWith(make);
   const m = t.mount();
-  await t.clock.advance(44000);
-  check('44 seconds in: "Don\'t show again\u00a0(1)"', offBtn(t).textContent === 'Don\'t show again\u00a0(1)' && offBtn(t).getAttribute('aria-disabled') === 'true', offBtn(t).textContent);
-  await t.clock.advance(1000);
-  check('then it works: no count, not dimmed, its line gone', !offBtn(t).hasAttribute('aria-disabled') && offBtn(t).textContent === 'Don\'t show again' &&
-    !offBtn(t).classList.contains('is-running'));
-  await t.clock.advance(5000);
-  check('the counting stops there', offBtn(t).textContent === 'Don\'t show again' && okayText(t) === 'Okay' && windowOn(t));
-  t.click('#booksNoticeWindowOff');
+  offBox(t).click();
+  await t.clock.advance(10000);
+  t.click('#booksNoticeWindowOkay');
   await t.clock.advance(50);
   await m;
   check('it closes, the page given back, the focus on the heading', !windowOn(t) && !t.q('#wsPage > div').inert && t.doc.activeElement === t.q('h1'));
@@ -3114,8 +3133,9 @@ await run('the window: Don\'t show again that fails (signed out, the server down
   for (const status of [401, 503]) {
     const t = visitWith(make, { statuses: [status] });
     t.mount();
-    await t.clock.advance(45000);
-    t.click('#booksNoticeWindowOff');
+    offBox(t).click();
+    await t.clock.advance(10000);
+    t.click('#booksNoticeWindowOkay');
     await t.clock.advance(50);
     check(`${status}: closed, and held for this session all the same`, !windowOn(t) && t.win.sessionStorage.getItem(SESSION_KEY) === 'off');
     check(`${status}: an error says it will be back`, t.toasts.length === 1 && t.toasts[0][1] === 'err' && /will be back on your next visit/.test(t.toasts[0][0]), t.toasts);
@@ -3123,24 +3143,25 @@ await run('the window: Don\'t show again that fails (signed out, the server down
   }
 });
 
-await run('the window: session storage blocked still shows it, and both buttons still work', async (make) => {
+await run('the window: session storage blocked still shows it, and Don\'t show again still works', async (make) => {
   const t = visitWith(make, { session: 'blocked' });
   let err = null;
   try { t.mount(); } catch (e) { err = e; }
   check('shown, no error', !err && windowOn(t), err && String(err));
-  await t.clock.advance(45000);
-  t.click('#booksNoticeWindowOff');
+  offBox(t).click();
+  await t.clock.advance(10000);
+  t.click('#booksNoticeWindowOkay');
   await t.clock.advance(50);
-  check('Don\'t show again closes it and is sent', !windowOn(t) && posts(t).length === 1);
+  check('Okay with it ticked closes it and is sent', !windowOn(t) && posts(t).length === 1);
   await finish(t);
 });
 
-await run('the window: reduced motion has no sweep, and the numbers still count', async (make) => {
+await run('the window: reduced motion has no sweep, and the number still counts', async (make) => {
   const t = visitWith(make, { reduced: true });
   t.mount();
-  check('no sweep on either', !okayBtn(t).classList.contains('is-running') && !offBtn(t).classList.contains('is-running'));
+  check('no sweep', !okayBtn(t).classList.contains('is-running'));
   await t.clock.advance(1000);
-  check('the counts are text, so they still count', okayText(t) === 'Okay\u00a0(29)' && offBtn(t).textContent === 'Don\'t show again\u00a0(44)');
+  check('the count is text, so it still counts', okayText(t) === 'Okay\u00a0(9)');
   await finish(t);
 });
 
@@ -3160,14 +3181,14 @@ await run('the window: scrolled to the end of the words while Okay waits, Okay s
   t.mount();
   const nudge = okayBtn(t).querySelector('.bn-nudge');
   check('the nudge sits in Okay, hidden from its name, which stays "Okay"', nudge.textContent === NUDGE && nudge.getAttribute('aria-hidden') === 'true' &&
-    okayText(t) === 'Okay (30)' && !nudged(t));
+    okayText(t) === 'Okay (10)' && !nudged(t));
   await t.clock.advance(1000);
   const scrollTo = scrollBox(t, 800, 600);
   scrollTo(100);
   check('part way down: still Okay', !nudged(t));
   scrollTo(195);
   check('at the end (the buttons right under the last line): the nudge, the count and the sweep still running behind it', nudged(t) &&
-    okayText(t) === 'Okay (29)' && okayBtn(t).classList.contains('is-running') && okayBtn(t).getAttribute('aria-disabled') === 'true');
+    okayText(t) === 'Okay (9)' && okayBtn(t).classList.contains('is-running') && okayBtn(t).getAttribute('aria-disabled') === 'true');
   check('and it is said, politely', t.text('#booksNoticeSay') === NUDGE && t.q('#booksNoticeSay').getAttribute('aria-live') === 'polite');
   scrollTo(50);
   check('back up: Okay again', !nudged(t));
@@ -3175,7 +3196,7 @@ await run('the window: scrolled to the end of the words while Okay waits, Okay s
   scrollTo(200);
   check('down again: the nudge, but said only the once', nudged(t) && t.text('#booksNoticeSay') === '');
   check('Okay still does nothing while it shows', (t.click('#booksNoticeWindowOkay'), windowOn(t)));
-  await t.clock.advance(29000);
+  await t.clock.advance(9000);
   check('once Okay works it says Okay, even at the end', !nudged(t) && okayText(t) === 'Okay' && !okayBtn(t).hasAttribute('aria-disabled'));
   scrollTo(0);
   scrollTo(200);
@@ -3193,7 +3214,7 @@ await run('the window: words that fit never scroll, so never nudge', async (make
   scrollTo(0);
   check('no nudge, nothing said about it', !nudged(t) && t.text('#booksNoticeSay') !== NUDGE);
   await t.clock.advance(1000);
-  check('the counts are said as usual', /^Okay will work in 30 seconds/.test(t.text('#booksNoticeSay')));
+  check('the wait is said as usual', /^Okay will work in 10 seconds/.test(t.text('#booksNoticeSay')));
   await finish(t);
 });
 
@@ -3210,7 +3231,7 @@ await run('the window: keyboard focus on Okay while it waits says the nudge once
   await finish(t);
   const late = visitWith(make);
   late.mount();
-  await late.clock.advance(30000);
+  await late.clock.advance(10000);
   late.q('#booksNoticeSay').textContent = '';
   okayBtn(late).focus();
   check('focused once Okay works: nothing said', late.text('#booksNoticeSay') === '');
@@ -3223,7 +3244,7 @@ await run('the window and the first-visit guide never run at once: the guide wai
   await t.clock.advance(3000);
   await m;
   check('the books are drawn, the guide holds back while the window is open', !t.hidden('#libraryGrid') && !tourOn(t) && windowOn(t));
-  await t.clock.advance(27000);
+  await t.clock.advance(7000);
   check('Okay works, the guide still waits for the window to close', !tourOn(t));
   t.click('#booksNoticeWindowOkay');
   await t.clock.advance(400);
@@ -3232,21 +3253,22 @@ await run('the window and the first-visit guide never run at once: the guide wai
   await finish(t);
   const off = withTour(visitWith(make));
   off.mount();
-  await off.clock.advance(45000);
-  off.click('#booksNoticeWindowOff');
+  offBox(off).click();
+  await off.clock.advance(10000);
+  off.click('#booksNoticeWindowOkay');
   await off.clock.advance(400);
-  check('closed by Don\'t show again: the guide runs too', !windowOn(off) && tourOn(off));
+  check('closed with Don\'t show again ticked: the guide runs too', !windowOn(off) && tourOn(off));
   await finish(off);
   const later = withTour(visitWith(make));
   later.win.localStorage.setItem(GUIDE_FLAG, '1');
   later.mount();
-  await later.clock.advance(30000);
+  await later.clock.advance(10000);
   later.click('#booksNoticeWindowOkay');
   await later.clock.advance(1000);
   check('a later visit: the window again, but the guide only ever the first time', !windowOn(later) && !tourOn(later));
   const left = withTour(visitWith(make));
   left.mount();
-  await left.clock.advance(30000);
+  await left.clock.advance(10000);
   left.ctl.abort();
   await left.clock.advance(400);
   check('a visit that ended starts nothing', !tourOn(left));
@@ -3323,8 +3345,8 @@ current = 'the inline card is gone, and Recently added sits beside Continue';
     BOOKS_HTML.split(':hover .bn-nudge').length === 2);
   check('Okay\'s two labels share one cell, so its width never changes when they trade', /\.bn-okay \{ display: inline-grid; place-items: center; \}/.test(BOOKS_HTML) &&
     /\.bn-okay > span \{ grid-area: 1 \/ 1;/.test(BOOKS_HTML));
-  check('Okay\'s sweep runs 30 seconds, and Don\'t show again\'s 45', /\.bn-overlay \{\s*--bn-veil: [^;]+;\s*--bn-wait: 30s;/.test(BOOKS_HTML) &&
-    /\.bn-count\.bn-count-quiet \{\s*--bn-wait: 45s;/.test(BOOKS_HTML));
+  check('Okay\'s sweep runs 10 seconds, the only timer', /\.bn-overlay \{\s*--bn-veil: [^;]+;\s*--bn-wait: 10s;/.test(BOOKS_HTML) &&
+    BOOKS_HTML.split('--bn-wait:').length === 2 && !/bn-count-quiet/.test(BOOKS_HTML));
   check('wide, with books in both: Continue and Recently added share the row half and half, held from the first paint by the rows\' own flags',
     /@container \(min-width: 912px\) \{\s*html\[data-books-continue\]\[data-books-recent\] \.books-top \{\s*display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/.test(BOOKS_HTML) &&
     /\.books-top-area \{ container-type: inline-size; \}/.test(BOOKS_HTML));

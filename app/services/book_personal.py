@@ -116,7 +116,7 @@ def remove_from_list(db, identity: str, book_ids: Iterable[int]) -> None:
 # --- The audiobook notice ------------------------------------------------------------
 #
 # What the Books page shows about where to listen (pages/books.js): a window
-# on every visit until the person presses its Don't show again. One row per
+# on every visit until the person chooses Don't show again. One row per
 # identity, so the answer holds on every device.
 
 NOTICE_WINDOW = "window"     # the window, on every visit

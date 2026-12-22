@@ -56,7 +56,7 @@
      veil would blur only the veil's own colour and not the page. */
   .bn-overlay {
     --bn-veil: rgb(var(--color-background) / .45);
-    --bn-wait: 30s;
+    --bn-wait: 10s;
     position: fixed; inset: 0; z-index: 90;
     display: flex; align-items: center; justify-content: center;
     padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
@@ -75,27 +75,26 @@
   .bn-window-body p { margin-block: 0; max-width: 62ch; text-wrap: pretty; }
   .bn-window-body .bn-lead { font-size: 17px; line-height: 1.5; color: rgb(var(--color-text)); }
   .bn-window-body p:has(+ .bn-list) { margin-bottom: -4px; }
-  /* Don't show again, then Okay, side by side at the window's foot. */
-  .bn-window-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 24px 24px; border-top: 1px solid rgb(var(--color-text) / .1); }
+  /* The Don't show again box in line with the words, Okay at the far end. */
+  .bn-window-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px 24px; border-top: 1px solid rgb(var(--color-text) / .1); }
   @media (max-width: 639.98px) {
     .bn-window-head { padding: 20px 20px 0; }
     .bn-window-head h2 { font-size: 20px; }
     .bn-window-body { padding: 12px 20px 16px; }
-    .bn-window-foot { padding: 12px 20px 20px; }
-    /* A phone: the pair spans the foot, Okay at its own width. */
-    .bn-window-foot .bn-count { flex: 0 0 auto; min-width: 7.5rem; }
-    .bn-window-foot .bn-count.bn-count-quiet { flex: 1 1 auto; min-width: 0; padding-inline: 8px; }
-    /* Okay's width holds its nudge, so Don't show again keeps room for its count. */
-    .bn-window-foot .bn-okay { padding-inline: 8px; }
+    .bn-window-foot { gap: 8px; padding: 12px 20px 20px; }
+    /* A phone: a narrower Okay (its width holds its nudge) leaves the box's words their line. */
+    .bn-window-foot .bn-count { min-width: 7.5rem; padding-inline: 8px; }
   }
-  /* Each button is its own timer. aria-disabled, not disabled, so both stay
-     in the Tab order. Okay: a solid primary fill grows across a dim primary
-     track over its wait (transform only). Its width holds "Okay (30)", so it
-     never jumps. */
+  /* The whole label is the target, 44px tall. The box itself is the app's own. */
+  .bn-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; line-height: 1.3; color: rgb(var(--color-text)); cursor: pointer; }
+  /* Okay is its own timer. aria-disabled, not disabled, so it stays in the
+     Tab order. A solid primary fill grows across a dim primary track over
+     its wait (transform only). Its width holds "Okay (10)", so it never
+     jumps. */
   .bn-count {
     position: relative; isolation: isolate; overflow: hidden;
     display: inline-flex; align-items: center; justify-content: center;
-    min-width: 9rem; height: 44px; padding-inline: 20px;
+    flex: none; min-width: 9rem; height: 44px; padding-inline: 20px;
     border: 0; border-radius: 10px;
     background: rgb(var(--color-primary) / .32);
     box-shadow: inset 0 0 0 1px rgb(var(--color-primary) / .9);
@@ -128,21 +127,6 @@
     .bn-okay[aria-disabled="true"]:hover .bn-okay-say { opacity: 0; }
     .bn-okay[aria-disabled="true"]:hover .bn-nudge { opacity: 1; }
   }
-  /* Don't show again: the quiet button, with a thin line under its words
-     that grows over its own, longer wait and is gone once it works. Its
-     width holds "Don't show again (45)" (12em of the button's 15px type,
-     its padding included), so it never jumps either. */
-  .bn-count.bn-count-quiet {
-    --bn-wait: 45s;
-    min-width: 12em; padding-inline: 12px;
-    background: transparent; box-shadow: none;
-    color: rgb(var(--color-text) / .75);
-    transition: background-color 150ms ease-out, color 150ms ease-out;
-  }
-  .bn-count-quiet::before { inset: auto 12px 8px; height: 2px; border-radius: 1px; background: rgb(var(--color-text) / .4); }
-  .bn-count-quiet[aria-disabled="true"] { color: rgb(var(--color-text) / .65); }
-  .bn-count-quiet:not([aria-disabled="true"])::before { content: none; }
-  .bn-count-quiet:not([aria-disabled="true"]):hover { color: rgb(var(--color-text)); background: rgb(var(--color-text) / .06); }
   /* Opening: the app's dialog motion, 220ms. The veil and the window fade
      each on their own, never the overlay around them (opacity below 1 on a
      parent makes it a backdrop root too, and both blurs would see nothing). */
@@ -151,12 +135,10 @@
   @keyframes bn-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes bn-rise { from { transform: translateY(6px) scale(.985); } to { transform: none; } }
   /* Reduced motion: opacity only. No rise, and no sweep: Okay sits on its dim
-     track and turns solid when the count ends, and Don't show again has no
-     line. The numbers still count. */
+     track and turns solid when the count ends. The numbers still count. */
   @media (prefers-reduced-motion: reduce) {
     .bn-overlay.is-opening .bn-window { animation: bn-fade 220ms ease-out backwards; }
     .bn-count.is-running::before { animation: none; }
-    .bn-count.bn-count-quiet { transition: none; }
   }
 
   /* Recently added beside the Continue row on a wide screen, the row shared
@@ -448,9 +430,9 @@
 </div>
 <!-- The audiobook notice: a window over the whole page, shell included, with
      everything behind it blurred, dimmed and inert, on every visit to Books
-     until Don't show again. Okay works after 30 seconds and closes it for this
-     visit; Don't show again works after 45 and turns it off for the account
-     (POST /api/books/me/notice). Nothing closes it before Okay works.
+     until Don't show again. Okay works after 10 seconds and closes it for this
+     visit; with the Don't show again box ticked it also turns it off for the
+     account (POST /api/books/me/notice). Nothing closes it before Okay works.
      pages/books.js runs it (WSUI.modal with its hold). Outside the page's
      scroll box, so nothing behind it scrolls. The site's name is written in
      by the server (pages.py BOOKS_NOTICE_SITE). -->
@@ -474,7 +456,7 @@
       <p>Thanks for reading, and enjoy!</p>
     </div>
     <div class="bn-window-foot">
-      <button id="booksNoticeWindowOff" type="button" class="bn-count bn-count-quiet" aria-disabled="true">Don't show again<span data-books-notice-count aria-hidden="true"></span></button>
+      <label class="bn-check"><input id="booksNoticeWindowOff" type="checkbox" autocomplete="off" class="rounded size-5 shrink-0 bg-transparent">Don't show again</label>
       <button id="booksNoticeWindowOkay" type="button" class="bn-count bn-okay ws-lift" aria-disabled="true"><span class="bn-okay-say" data-books-notice-label>Okay<span data-books-notice-count aria-hidden="true"></span></span><span class="bn-nudge" aria-hidden="true">Go back up and read the message!</span></button>
     </div>
     <p id="booksNoticeSay" class="sr-only" aria-live="polite"></p>

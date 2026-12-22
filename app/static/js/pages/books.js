@@ -74,10 +74,10 @@
  *
  * The audiobook notice says where audiobooks are best heard, in a window
  * over the whole page on every visit to Books. Its Okay works after
- * NOTICE_WAIT_S seconds and closes it for this visit; its Don't show again
- * works after NOTICE_OFF_WAIT_S seconds and turns it off for the account
- * (kept on the server, so on every device). Scrolled to the end of the words
- * while Okay still waits, Okay says "Go back up and read the message!" (as it
+ * NOTICE_WAIT_S seconds and closes it for this visit; with its Don't show
+ * again box ticked, Okay also turns it off for the account (kept on the
+ * server, so on every device). Scrolled to the end of the words while Okay
+ * still waits, Okay says "Go back up and read the message!" (as it
  * does under a pointer or keyboard focus, in the page's CSS). The first-visit
  * guide waits for it to close.
  */
@@ -113,9 +113,8 @@ const GUIDE_KEY = 'webservarr_books_guide_seen:';
 // page fetched before the answer reached the server does not show it again.
 const NOTICE_URL = '/api/books/me/notice';
 const NOTICE_SESSION_KEY = 'webservarr_books_notice_session:';
-// Seconds the window's Okay, and its Don't show again, wait before they work.
-const NOTICE_WAIT_S = 30;
-const NOTICE_OFF_WAIT_S = 45;
+// Seconds the window's Okay waits before it works.
+const NOTICE_WAIT_S = 10;
 // The words count as read to the end within this many pixels of their bottom.
 const NOTICE_END_PX = 8;
 // The cards have their covers by then, so the first spotlight sits on something drawn.
@@ -1058,13 +1057,13 @@ export async function mount(ctx) {
   // ---- The audiobook notice ----
 
   // A window on every visit, unless the person's account has Don't show
-  // again (books_notice "off", from the page's render) or it was pressed
+  // again (books_notice "off", from the page's render) or it was chosen
   // earlier in this browser session. Decided before the first await.
   const noticeWin = $('booksNoticeWindow');
   const account = ((ctx.data || {}).user || {}).identity_key || user;
   const noticeKey = NOTICE_SESSION_KEY + account;
-  // The window: open, each button's seconds to go, and the guide waiting for it to close.
-  const win = { modal: null, left: 0, offLeft: 0, guideWaiting: false, inerted: [], nudgeSaid: false };
+  // The window: open, Okay's seconds to go, and the guide waiting for it to close.
+  const win = { modal: null, left: 0, guideWaiting: false, inerted: [], nudgeSaid: false };
 
   function sessionGet(key) {
     try { return sessionStorage.getItem(key); } catch (e) { return null; }
@@ -1100,13 +1099,14 @@ export async function mount(ctx) {
     win.inerted = [];
   }
 
-  /** The count on a button: n seconds to go, or 0 (it works). */
-  function setCount(btn, n) {
-    btn.querySelector('[data-books-notice-count]').textContent = n > 0 ? '\u00a0(' + n + ')' : '';
-    if (n > 0) btn.setAttribute('aria-disabled', 'true');
+  /** The count on Okay: the seconds to go, or none (it works). */
+  function showCount() {
+    const okay = $('booksNoticeWindowOkay');
+    okay.querySelector('[data-books-notice-count]').textContent = win.left > 0 ? '\u00a0(' + win.left + ')' : '';
+    if (win.left > 0) okay.setAttribute('aria-disabled', 'true');
     else {
-      btn.removeAttribute('aria-disabled');
-      btn.classList.remove('is-running');
+      okay.removeAttribute('aria-disabled');
+      okay.classList.remove('is-running');
     }
   }
 
@@ -1136,40 +1136,30 @@ export async function mount(ctx) {
 
   function tick() {
     if (!win.modal || signal.aborted) return;
+    win.left -= 1;
+    showCount();
     if (win.left > 0) {
-      win.left -= 1;
-      setCount($('booksNoticeWindowOkay'), win.left);
-      // From here Escape and a click outside close it, as Okay does, and it says Okay.
-      if (win.left === 0) {
-        setNudge(false);
-        win.modal.release();
-      }
+      ctx.setTimeout(tick, 1000);
+      return;
     }
-    if (win.offLeft > 0) {
-      win.offLeft -= 1;
-      setCount($('booksNoticeWindowOff'), win.offLeft);
-    }
-    if (win.left > 0 || win.offLeft > 0) ctx.setTimeout(tick, 1000);
+    // From here Escape and a click outside close it, and it says Okay.
+    setNudge(false);
+    win.modal.release();
   }
 
-  /** The window. Nothing closes it for NOTICE_WAIT_S seconds: both buttons
-      are aria-disabled (still in the Tab order), and Escape (the modal's
-      hold) and a click outside do nothing. Don't show again waits
-      NOTICE_OFF_WAIT_S. The counts are said once. */
+  /** The window. Nothing closes it for NOTICE_WAIT_S seconds: Okay is
+      aria-disabled (still in the Tab order), and Escape (the modal's hold)
+      and a click outside do nothing. The Don't show again box works at once.
+      The wait is said once. */
   function openWindow() {
     const words = $('booksNoticeWindowWords');
     const okay = $('booksNoticeWindowOkay');
-    const off = $('booksNoticeWindowOff');
     win.left = NOTICE_WAIT_S;
-    win.offLeft = NOTICE_OFF_WAIT_S;
     win.nudgeSaid = false;
+    $('booksNoticeWindowOff').checked = false;
     okay.removeAttribute('data-books-notice-nudge');
-    setCount(okay, win.left);
-    setCount(off, win.offLeft);
-    if (!motionOff()) {
-      okay.classList.add('is-running');
-      off.classList.add('is-running');
-    }
+    showCount();
+    if (!motionOff()) okay.classList.add('is-running');
     noticeWin.classList.add('is-opening');
     noticeWin.hidden = false;
     // The page's own scrollbar (below lg the page itself scrolls) keeps its room.
@@ -1189,15 +1179,15 @@ export async function mount(ctx) {
     });
     ctx.setTimeout(function () {
       if (win.modal && !win.nudgeSaid) {
-        $('booksNoticeSay').textContent = 'Okay will work in ' + NOTICE_WAIT_S + ' seconds, and Don\u2019t show again in ' + NOTICE_OFF_WAIT_S + '.';
+        $('booksNoticeSay').textContent = 'Okay will work in ' + NOTICE_WAIT_S + ' seconds.';
       }
     }, 400);
     ctx.setTimeout(tick, 1000);
   }
 
-  /** Closed by Okay or Don't show again, by Escape or a click outside once
-      Okay works, or by the router before a navigation. Nothing is kept for
-      Okay: the window is back on the next visit. */
+  /** Closed by Okay, by Escape or a click outside once Okay works, or by
+      the router before a navigation. Nothing is kept here: the window is back
+      on the next visit unless Okay turned it off. */
   function windowClosed() {
     const finished = win.left <= 0;
     win.modal = null;
@@ -1214,17 +1204,20 @@ export async function mount(ctx) {
     }
   }
 
-  /** Okay, Escape or a click outside: closed for this visit, once Okay works. */
+  /** Escape or a click outside: closed for this visit, once Okay works. */
   function closeWindow() {
     if (!win.modal || win.left > 0) return;
     win.modal.close();
   }
 
-  /** Don't show again, once it works: closed, and off for the account. */
-  function turnOff() {
-    if (!win.modal || win.offLeft > 0) return;
-    sessionSet(noticeKey, 'off');
+  /** Okay, once it works: closed for this visit, and with Don't show again
+      ticked, off for the account. */
+  function answerOkay() {
+    if (!win.modal || win.left > 0) return;
+    const off = $('booksNoticeWindowOff').checked;
+    if (off) sessionSet(noticeKey, 'off');
     win.modal.close();
+    if (!off) return;
     // Not on the visit's signal: the answer goes through if they leave at once.
     sendBooks('POST', NOTICE_URL, { state: 'off' }).then(null, function () {
       if (window.WSUI && typeof window.WSUI.toast === 'function') {
@@ -1245,8 +1238,7 @@ export async function mount(ctx) {
     if (open && (html.hasAttribute('data-book-open') || !window.WSUI || typeof window.WSUI.modal !== 'function')) open = false;
 
     if (open) {
-      $('booksNoticeWindowOkay').addEventListener('click', closeWindow, { signal: signal });
-      $('booksNoticeWindowOff').addEventListener('click', turnOff, { signal: signal });
+      $('booksNoticeWindowOkay').addEventListener('click', answerOkay, { signal: signal });
       noticeWin.querySelector('[data-books-notice-veil]').addEventListener('click', closeWindow, { signal: signal });
       $('booksNoticeWindowWords').addEventListener('scroll', wordsScrolled, { passive: true, signal: signal });
       // Keyboard focus on Okay while it waits shows the nudge (the CSS); a
@@ -3120,7 +3112,6 @@ export async function mount(ctx) {
       steps: GUIDE_STEPS,
       helpBtn: $('helpBtn'),
       noSkip: true,
-      nextDelay: 5,
       // Started by offerGuide, once the books are drawn.
       autoStart: false,
       signal: signal
