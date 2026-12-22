@@ -41,7 +41,7 @@ KEY_PATTERN = r"^[0-9a-f]{24}$"
 # The page has one period for every block (services/insights.PERIODS), the last 7 days included.
 Period = Literal["7d", "30d", "90d", "1y", "all"]
 Span = Period
-AVATAR_LIMIT = "240/minute"                # a page of cards asks for up to insights.TOP_USERS_MAX at once
+AVATAR_LIMIT = "240/minute"                # People asks for a picture a row it shows: a few, then everyone on "Show all"
 AVATAR_MAX_AGE = 24 * 60 * 60
 
 
@@ -148,7 +148,8 @@ async def trends(request: Request, period: Period = "90d", tz: Optional[str] = Q
     r = await _redis()
 
     async def build():
-        src = await _sources(db, r, insights.since_of(period, insights.now_utc()))
+        # Read from the Monday of the period's first week, so that week's active people are whole.
+        src = await _sources(db, r, insights.weeks_since(period, insights.now_utc(), zone))
         return insights.trends_view(db, src, period, zone)
     return await _answer(r, f"trends:{period}:{zone}", build)
 

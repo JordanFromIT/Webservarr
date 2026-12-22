@@ -55,6 +55,16 @@ class TopUsers(Base):
         self.assertEqual(me["key"], identity_key(ME))
         self.assertNotIn(ME, repr(got))               # an identity never leaves the server
 
+    def test_everyone_with_time_is_listed_however_many(self):
+        """The page says "nothing in the period" for anyone who is not in this
+        answer, so it is never cut short (it stopped at 24)."""
+        self.book(1, "Dune", keys=["5:1"])
+        plays = [insights.Play(f"plex:{7000 + n}", "5:1", datetime(2026, 10, 9, 8), (n + 1) * M) for n in range(65)]
+        got = insights.top_users_view(self.db, self.src(plays=plays), "7d", timezone.utc)["people"]
+        self.assertEqual(len(got), 65)
+        self.assertEqual((got[0]["plex_ms"], got[-1]["plex_ms"], got[-1]["sessions"]), (65 * M, M, 1))
+        self.assertFalse(hasattr(insights, "TOP_USERS_MAX"))
+
     def test_nobody_in_the_period_is_an_empty_list(self):
         self.hour(ME, "5:1", datetime(2026, 9, 1, 9), H)
         self.assertEqual(insights.top_users_view(self.db, self.src(plays=[]), "7d", timezone.utc)["people"], [])

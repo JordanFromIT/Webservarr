@@ -167,6 +167,27 @@ def since_of(period: str, now: datetime) -> Optional[datetime]:
     return None if days is None else now - timedelta(days=days)
 
 
+def weeks_since(period: str, now: datetime, zone) -> Optional[datetime]:
+    """Where "active people each week" starts for a period: the Monday (in
+    `zone`) of the week the period starts in, so that week is counted whole
+    like the others, never from the middle. None for all time."""
+    since = since_of(period, now)
+    if since is None:
+        return None
+    monday = _monday(_local(since, zone).date())
+    start = datetime.combine(monday, time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+    return min(since, start)
+
+
+def _within(day: date, first: date, last: date) -> date:
+    """A UTC day of Kavita's (reading minutes, pages) as the viewer's day: the
+    same day, kept inside the days the answer covers. Kavita's day and the
+    viewer's overlap but are not the same day, so its newest can be the
+    viewer's tomorrow and its oldest the day before their period starts;
+    those count in the last and first day shown instead of being dropped."""
+    return min(max(day, first), last)
+
+
 def _hour(at: datetime) -> datetime:
     return at.replace(minute=0, second=0, microsecond=0)
 
@@ -1031,8 +1052,9 @@ def trends_view(db: Session, src: Sources, period: str, zone) -> dict:
     """Spec section 7, Trends: listening per bucket (web, and Plex apps as an
     estimate) with pages read and Kavita's measure of reading time (by its
     UTC day) beside it (each null before any of it is kept);
-    people active each week; the top books, authors and series by time
-    listened, then by people. Buckets and weeks are in `zone`."""
+    people active each week (every week whole: the one the period starts in
+    is counted from its Monday, weeks_since); the top books, authors and
+    series by time listened, then by people. Buckets and weeks are in `zone`."""
     now = src.now
     since = since_of(period, now)
     unit = BUCKETS[period]
@@ -1059,31 +1081,36 @@ def trends_view(db: Session, src: Sources, period: str, zone) -> dict:
     for x in plays:
         add(_local(x.at, zone).date(), "plex_ms", x.ms)
     for (_identity, day), amount in pages.items():
-        add(day, "pages", amount)
+        add(_within(day, first, today), "pages", amount)
     for (_identity, day), ms in kavita.items():
-        add(day, "kavita_ms", ms)
+        add(_within(day, first, today), "kavita_ms", ms)
     has_reading = db.query(ReadingTotal.id).first() is not None
     has_minutes = db.query(ReadingMinutes.id).first() is not None
 
+    # Active people: every week whole. The first week is read from its Monday,
+    # which is before the period starts, so it is not undercounted.
     weeks = _span(first, today, "week")[-104:]
     active = {w: set() for w in weeks}
+    whole = weeks_since(period, now, zone)
 
     def mark(day: date, identity: str) -> None:
         week = _monday(day)
         if week in active:
             active[week].add(identity)
 
-    for x in web:
-        if x.ms:
+    for x in src.listens:
+        if x.ms and (whole is None or x.hour >= _hour(whole)):
             mark(_local(x.hour, zone).date(), x.identity)
-    for x in plays:
-        mark(_local(x.at, zone).date(), x.identity)
-    for (identity, day), _amount in pages.items():
-        mark(day, identity)
-    for identity, day in kavita:
-        mark(day, identity)
-    for e in ebooks:
-        mark(_local(e.at, zone).date(), e.identity)
+    for x in src.plays or ():
+        if whole is None or x.at >= whole:
+            mark(_local(x.at, zone).date(), x.identity)
+    for (identity, day), _amount in reading_pages(db, whole).items():
+        mark(min(day, today), identity)
+    for identity, day in kavita_reading(db, whole):
+        mark(min(day, today), identity)
+    for e in ebook_rows(db):
+        if e.started and (whole is None or e.at >= whole):
+            mark(_local(e.at, zone).date(), e.identity)
 
     infos = audio_books(db, {x.book_key for x in web} | {x.book_key for x in plays})
     ebook_infos = catalog_books(db, {e.book_id for e in ebooks})
@@ -1200,6 +1227,8 @@ def books_view(db: Session, src: Sources, period: str) -> dict:
     finish.sort(key=lambda f: (-f["started"], f["rate"], f["title"].casefold()))
     return {"abandoned": [dict({k: v for k, v in a.items() if k != "last"}, last_at=utc_iso(a["last"]))
                           for a in abandoned[:LIST_MAX]],
+            # How many there are in all: the lists stop at LIST_MAX, the counts never do.
+            "abandoned_count": len(abandoned), "finish_count": len(finish),
             "never_opened": {"count": len(never),
                              "items": [{"book_id": b, "title": t, "author": a or "", "added_at": utc_iso(added)}
                                        for b, t, a, added in never[:NEVER_OPENED_MAX]]},
@@ -1321,9 +1350,6 @@ def habits_view(db: Session, src: Sources, period: str, zone) -> dict:
 # for it, or Kavita's page total rose). Reading time is Kavita's own measure
 # (kavita_reading), by its UTC day, under kavita_ms keys, as everywhere.
 
-TOP_USERS_MAX = 24
-
-
 def _in_period(src: Sources, since: Optional[datetime], identity: Optional[str] = None):
     """The web listening and the Plex app plays in the period (one person's, for an identity)."""
     web = [x for x in src.listens if (since is None or x.hour >= _hour(since))
@@ -1345,9 +1371,10 @@ def _covers(db: Session, ids: Iterable[int]) -> Dict[int, str]:
 
 
 def top_users_view(db: Session, src: Sources, period: str, zone, thumbs: Iterable[str] = ()) -> dict:
-    """Everyone with time or a session in the period, most time first (at most
-    TOP_USERS_MAX): sessions, and time on the site, in Plex apps (an
-    estimate) and reading in Kavita (its own measure). `avatar` says the avatar route
+    """Everyone with time or a session in the period, most time first, however
+    many they are (the page's People table says "nothing in the period" for
+    anyone missing here, so no one may be cut off): sessions, and time on the
+    site, in Plex apps (an estimate) and reading in Kavita (its own measure). `avatar` says the avatar route
     has a plex.tv picture for them (`thumbs`: the plex.tv ids that have one)."""
     since = since_of(period, src.now)
     web, plays = _in_period(src, since)
@@ -1383,7 +1410,7 @@ def top_users_view(db: Session, src: Sources, period: str, zone, thumbs: Iterabl
                      "sessions": count, "total_ms": total, "web_ms": t["web_ms"], "plex_ms": t["plex_ms"],
                      "kavita_ms": t["kavita_ms"]})
     rows.sort(key=lambda r: (-r["total_ms"], -r["sessions"], r["name"].casefold()))
-    return {"period": period, "people": rows[:TOP_USERS_MAX], "unavailable": list(src.unavailable),
+    return {"period": period, "people": rows, "unavailable": list(src.unavailable),
             "tracking": tracking(db)}
 
 
@@ -1415,7 +1442,7 @@ def history_view(db: Session, src: Sources, period: str, zone, identity: Optiona
     for x in plays:
         add(_local(x.at, zone).date(), "plex_ms", x.ms)
     for (_identity, day), ms in hours.items():
-        add(day, "kavita_ms", ms)
+        add(_within(day, first, today), "kavita_ms", ms)
     fields = ("web_ms", "plex_ms", "kavita_ms")
     return {"period": period, "bucket": unit,
             "buckets": [dict({"start": s.isoformat()}, **{f: series[s][f] for f in fields}) for s in starts],

@@ -7,6 +7,7 @@ the heatmap, requested then read, and an empty install.
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 try:
     from app.tests import helpers
@@ -16,7 +17,7 @@ except Exception:  # pragma: no cover - the laptop has no app dependencies
     HAVE_APP = False
     Base = unittest.TestCase
 if HAVE_APP:
-    from app.models import BookRequester, ReadingTotal, User
+    from app.models import BookRequester, ReadingMinutes, ReadingTotal, User
     from app.services import insights
 
 
@@ -52,6 +53,10 @@ class Trends(Base):
         self.hour(ME, "5:1", datetime(2026, 10, 9, 20), 3600000)          # inside the 7 days
         self.hour(THEM, "5:1", datetime(2026, 10, 8, 20), 3600000)
         self.hour(THEM, "6:1", datetime(2026, 9, 20, 21), 3600000)        # before them
+        # Earlier in the week the 7 days start in (Monday 28 Sep), before they start (Saturday 3 Oct):
+        # not in a bucket, but that week's active people are counted for the whole week.
+        self.hour("plex:3003", "5:1", datetime(2026, 9, 29, 9), 3600000)
+        self.add(ReadingMinutes(identity="plex:4004", day=date(2026, 9, 30), minutes=20, seen_at=NOW))
         self.add(ReadingTotal(identity=ME, day=date(2026, 10, 1), pages=100, seen_at=NOW),
                  ReadingTotal(identity=ME, day=date(2026, 10, 9), pages=160, seen_at=NOW))
         got = insights.trends_view(self.db, self.src(), "7d", timezone.utc)
@@ -59,12 +64,57 @@ class Trends(Base):
         self.assertEqual(len(got["buckets"]), 8)                           # 3 Oct to 10 Oct
         self.assertEqual(sum(b["web_ms"] for b in got["buckets"]), 7200000)
         self.assertEqual({b["start"]: b["pages"] for b in got["buckets"]}["2026-10-09"], 60)
-        self.assertEqual([(a["week"], a["people"]) for a in got["active"]], [("2026-09-28", 0), ("2026-10-05", 2)])
+        self.assertEqual([(a["week"], a["people"]) for a in got["active"]], [("2026-09-28", 2), ("2026-10-05", 2)])
+        # In a zone where that Monday starts earlier, the listening of Sunday evening UTC is in it too.
+        self.hour("plex:5005", "5:1", datetime(2026, 9, 27, 20), 3600000)       # Monday 01:30 in Kolkata
+        there = insights.trends_view(self.db, self.src(), "7d", ZoneInfo("Asia/Kolkata"))
+        self.assertEqual(there["active"][0], {"week": "2026-09-28", "people": 3})
+        self.assertEqual(insights.trends_view(self.db, self.src(), "7d", timezone.utc)["active"][0]["people"], 2)
         habits = insights.habits_view(self.db, self.src(), "7d", timezone.utc)
         self.assertEqual(habits["split"]["web_ms"], 7200000)
         self.assertEqual(sum(sum(row) for row in habits["heatmap"]), 7200000)
         books = insights.books_view(self.db, self.src(), "7d")
-        self.assertEqual(set(books), {"abandoned", "never_opened", "finish", "unavailable", "tracking"})
+        self.assertEqual(set(books), {"abandoned", "abandoned_count", "never_opened", "finish", "finish_count",
+                                      "unavailable", "tracking"})
+
+    def test_a_period_s_first_week_is_read_from_its_monday(self):
+        self.assertEqual(insights.weeks_since("7d", NOW, timezone.utc), datetime(2026, 9, 28))
+        self.assertEqual(insights.weeks_since("7d", NOW, ZoneInfo("Asia/Kolkata")), datetime(2026, 9, 27, 18, 30))
+        self.assertEqual(insights.weeks_since("30d", NOW, timezone.utc), datetime(2026, 9, 7))
+        self.assertIsNone(insights.weeks_since("all", NOW, timezone.utc))
+        # A period that starts on a Monday morning starts no later than the period itself.
+        monday = datetime(2026, 10, 12, 0, 30)
+        self.assertEqual(insights.weeks_since("7d", monday, timezone.utc), datetime(2026, 10, 5))
+
+    def test_kavita_s_days_stay_inside_the_viewer_s_period(self):
+        """Kavita's figures are by UTC day. Its newest day can be the viewer's
+        tomorrow and its oldest the day before their period starts: both are
+        counted (in the last and the first day shown), so the page's blocks
+        agree on the same period."""
+        evening = datetime(2026, 10, 10, 2, 0)                 # Friday 9 Oct, 19:00 in Los Angeles
+        la = ZoneInfo("America/Los_Angeles")
+        self.add(ReadingMinutes(identity=ME, day=date(2026, 10, 10), minutes=30, seen_at=NOW),
+                 ReadingTotal(identity=ME, day=date(2026, 10, 9), pages=100, seen_at=NOW),
+                 ReadingTotal(identity=ME, day=date(2026, 10, 10), pages=140, seen_at=NOW))
+        src = insights.Sources(listens=[], plays=[], names={}, now=evening)
+        history = insights.history_view(self.db, src, "7d", la)
+        self.assertEqual(history["buckets"][-1], {"start": "2026-10-09", "web_ms": 0, "plex_ms": 0, "kavita_ms": 1800000})
+        self.assertEqual(history["totals"]["kavita_ms"], 1800000)
+        people = insights.top_users_view(self.db, src, "7d", la)["people"]
+        self.assertEqual(people[0]["kavita_ms"], history["totals"]["kavita_ms"])        # People and the history agree
+        trends = insights.trends_view(self.db, src, "7d", la)
+        self.assertEqual((trends["buckets"][-1]["start"], trends["buckets"][-1]["pages"], trends["buckets"][-1]["kavita_ms"]),
+                         ("2026-10-09", 40, 1800000))
+        self.assertEqual(trends["active"][-1], {"week": "2026-10-05", "people": 1})
+        # East of UTC: the UTC day the period starts in is the viewer's day before its first.
+        night = datetime(2026, 10, 10, 20, 0)                   # Sunday 11 Oct, 01:30 in Kolkata
+        self.add(ReadingMinutes(identity=THEM, day=date(2026, 10, 3), minutes=45, seen_at=NOW))
+        east = insights.Sources(listens=[], plays=[], names={}, now=night)
+        history = insights.history_view(self.db, east, "7d", ZoneInfo("Asia/Kolkata"))
+        self.assertEqual((history["buckets"][0]["start"], history["buckets"][0]["kavita_ms"]), ("2026-10-04", 2700000))
+        self.assertEqual(history["totals"]["kavita_ms"], 2700000 + 1800000)
+        self.assertEqual(sum(p["kavita_ms"] for p in insights.top_users_view(self.db, east, "7d", ZoneInfo("Asia/Kolkata"))["people"]),
+                         history["totals"]["kavita_ms"])
 
     def test_trends_count_a_web_play_once(self):
         self.book(1, "Dune", keys=["5:1"])
@@ -105,6 +155,17 @@ class Books(Base):
         got = insights.books_view(self.db, self.src(plays=[], names={"1001": "Sam"}), "all")
         self.assertEqual([(a["name"], a["title"], a["chapter"]) for a in got["abandoned"]],
                          [("Account 2002", "Dune", "Chapter 7"), ("Account 3003", "Dune", "Chapter 7")])
+        self.assertEqual((got["abandoned_count"], got["finish_count"]), (2, 1))
+        # The lists stop at LIST_MAX; the counts say how many there are.
+        with mock.patch.object(insights, "LIST_MAX", 1):
+            short = insights.books_view(self.db, self.src(plays=[], names={"1001": "Sam"}), "all")
+        self.assertEqual((len(short["abandoned"]), short["abandoned_count"]), (1, 2))
+        self.book(5, "Persuasion", keys=["8:1"])
+        self.place(ME, "8:1", NOW - timedelta(days=2), ms=36000000, event="end")
+        self.place(THEM, "8:1", NOW - timedelta(days=3), ms=1800000)
+        with mock.patch.object(insights, "LIST_MAX", 1):
+            short = insights.books_view(self.db, self.src(plays=[], names={"1001": "Sam"}), "all")
+        self.assertEqual((len(short["finish"]), short["finish_count"]), (1, 2))
         self.assertEqual(got["never_opened"]["count"], 2)
         self.assertEqual([b["title"] for b in got["never_opened"]["items"]], ["Walden", "Ulysses"])
         self.assertEqual(got["finish"], [{"book_id": 1, "title": "Dune", "author": "An Author", "started": 3,
@@ -235,6 +296,12 @@ class Routes(Base):
 
     def get(self, path, user=None):
         return helpers.api_client(self.Session, user=user or dict(helpers.ADMIN)).get(path)
+
+    def test_trends_reads_listening_from_the_monday_its_first_week_starts(self):
+        with mock.patch.object(insights, "now_utc", return_value=NOW), \
+                mock.patch.object(insights, "listens", wraps=insights.listens) as read:
+            self.assertEqual(self.get("/api/admin/insights/trends?period=7d&tz=UTC").status_code, 200)
+        self.assertEqual(read.call_args.args[1], datetime(2026, 9, 28) - insights.ECHO_DAY)
 
     def test_admin_member_and_bad_input(self):
         self.book(1, "Dune", keys=["5:1"])
