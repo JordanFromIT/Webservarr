@@ -1861,9 +1861,14 @@ export async function mount(ctx) {
       (the same period), and the top books, authors and series are Most played. */
   function drawTrends(data) {
     sourcesDown('insTrends', data.unavailable);
-    const box = el('div', 'grid h-full grid-cols-1 gap-4 @[560px]:grid-cols-2 @[920px]:grid-cols-1 @[920px]:gap-6');
     const unit = text(data.bucket);
     const buckets = Array.isArray(data.buckets) ? data.buckets.filter(Boolean) : [];
+    // With no pages to draw, that card is only as tall as its words (SHORT);
+    // from WIDE the people take the rest, so the column stays the history's height.
+    const SHORT = ' @[560px]:self-start @[920px]:self-auto';
+    const anyPages = buckets.some(function (b) { return num(b.pages); });
+    const box = el('div', 'grid h-full grid-cols-1 gap-4 @[560px]:grid-cols-2 @[920px]:grid-cols-1 @[920px]:gap-6' +
+      (anyPages ? '' : ' @[920px]:grid-rows-[minmax(0,1fr)_auto]'));
     const tracking = data.tracking || {};
     // Each card's bars take the room its neighbour leaves it.
     const BARS = 'min-h-24 flex-1 basis-24';
@@ -1871,10 +1876,12 @@ export async function mount(ctx) {
     const who = barChart('data-ins-active', 'Active people each week', active, 'week', [['people', 'bg-frosted-blue/70']], function (w) {
       return 'Week of ' + dayLabel(w.week) + ': ' + people(w.people);
     }, people, BARS);
-    who.className = CARD + ' flex flex-col';
+    // Side by side (MID), the pair keeps one height whether or not there are pages.
+    who.className = CARD + ' flex flex-col' + (active.some(function (w) { return num(w.people); })
+      ? ' @[560px]:min-h-[280px] @[920px]:min-h-0' : '');
     box.appendChild(who);
     if (!buckets.length || buckets.every(function (b) { return b.pages === null || b.pages === undefined; })) {
-      const pages = el('section', CARD);
+      const pages = el('section', CARD + SHORT);
       pages.setAttribute('data-ins-pages', '');
       pages.appendChild(el('h3', H3, 'Pages read'));
       pages.appendChild(emptyLine('Pages read show here once reading in Kavita is recorded.', tracking.reading));
@@ -1883,8 +1890,8 @@ export async function mount(ctx) {
       const pages = barChart('data-ins-pages', 'Pages read', buckets, unit, [['pages', 'bg-media-book']], function (b) {
         return bucketLabel(b.start, unit) + ': ' + num(b.pages).toLocaleString() + ' pages';
       }, function (most) { return most.toLocaleString() + ' pages'; }, BARS);
-      pages.className = CARD + ' flex flex-col';
-      pages.appendChild(el('p', 'mt-1 ' + SMALL, 'By Kavita’s count; across days without a read, an estimate.'));
+      pages.className = CARD + ' flex flex-col' + (anyPages ? '' : SHORT);
+      if (anyPages) pages.appendChild(el('p', 'mt-1 ' + SMALL, 'By Kavita’s count; across days without a read, an estimate.'));
       box.appendChild(pages);
     }
     return box;
